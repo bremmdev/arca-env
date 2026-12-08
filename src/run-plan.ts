@@ -1,4 +1,4 @@
-import { verifyScript, type Invocation } from './context.js'
+import { verifyScript, type Invocation } from './package-scripts.js'
 import { scanEnvFiles, type Finding } from './leakguard.js'
 import { decideRun } from './policy.js'
 import type { Secret } from './redact.js'
