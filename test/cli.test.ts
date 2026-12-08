@@ -255,6 +255,20 @@ describe('teammates, CI and edge cases', () => {
     expect(ok.io.out()).toContain('stripe-ok=true')
   })
 
+  it('list, status and check agree that a required value from the shell is there', async () => {
+    const h = project()
+    const env = { STRIPE_SECRET_KEY: STRIPE, AUTH_SECRET: 'x'.repeat(10) }
+    expect((await h.task(['check'], { env })).code).toBe(0)
+    const list = await h.task(['list'], { env })
+    expect(list.io.out()).toMatch(/STRIPE_SECRET_KEY\s+✔ shell/)
+    expect(list.io.out()).not.toContain('missing')
+    const json = JSON.parse((await h.task(['list', '--json'], { env })).io.out())
+    expect(json.find((r: { name: string }) => r.name === 'AUTH_SECRET')).toMatchObject({ status: 'shell' })
+    const status = await h.task([], { env })
+    expect(status.io.out()).not.toContain('missing')
+    expect(status.io.out()).not.toContain('setup')
+  })
+
   it('nested runs reuse the outer run instead of injecting again', async () => {
     const h = project()
     await h.human(['setup'], { answers: { password: [STRIPE], confirm: [true] } })

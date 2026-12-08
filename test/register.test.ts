@@ -132,6 +132,19 @@ describe('register: loading', () => {
     expect(child.all()).toBe('')
   })
 
+  it("loads its own values inside another project's `arca run`, and keeps masking the outer ones", async () => {
+    const h = await project()
+    const OUTER = 'outer-project-secret-9f3e1a'
+    const io = proc(h, { ARCA_ACTIVE: 'arc_otherproject2222', ARCA_PROFILE: 'default', ARCA_MASK: 'OUTER_SECRET', OUTER_SECRET: OUTER })
+    const r = await loadSecrets(io)
+    expect(r.kind).toBe('loaded')
+    expect(io.env.API_KEY).toBe(KEY)
+    expect(io.env).toMatchObject({ ARCA_ACTIVE: ID, ARCA_PROFILE: 'dev' }) // the outer ARCA_PROFILE is for its own app
+    expect(io.env.ARCA_MASK!.split(',').sort()).toEqual(['API_KEY', 'DATABASE_URL', 'OUTER_SECRET'])
+    if (r.kind !== 'loaded') return
+    expect(r.secrets).toContainEqual({ name: 'OUTER_SECRET', value: OUTER })
+  })
+
   it('runs without secrets when the store cannot be unlocked, and says why', async () => {
     const h = await project()
     const io = proc(h, { ARCA_PASSPHRASE: undefined })
