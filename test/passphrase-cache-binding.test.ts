@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { loadMasterKey } from '../src/keychain.js'
+import { MasterKey } from '../src/master-key.js'
 import { main } from '../src/main.js'
 import { Store } from '../src/store.js'
 import { PASSPHRASE, fakeIO, tempStore } from './helpers.js'
@@ -19,10 +19,10 @@ describe('passphrase cache without the native keyring module', () => {
   it('asks every time and says why', async () => {
     const store = new Store(tempStore())
     const io = linuxIO(store, [PASSPHRASE])
-    expect(await loadMasterKey(store, io, { create: false })).toHaveLength(32)
+    expect(await new MasterKey(store, io).unlock()).toHaveLength(32)
     expect(io.err()).toContain("the passphrase can't be remembered")
     expect(io.err()).toContain('npm install')
-    await expect(loadMasterKey(store, linuxIO(store), { create: false })).rejects.toThrow('unexpected password prompt')
+    await expect(new MasterKey(store, linuxIO(store)).unlock()).rejects.toThrow('unexpected password prompt')
   })
 
   it('doctor warns that the cache is unavailable', async () => {

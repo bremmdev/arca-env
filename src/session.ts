@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE, isSensitive, loadProject, normalizeProfile, profileCha
 import { buildContext, type Context } from './context.js'
 import { ArcaError, EXIT_USAGE } from './errors.js'
 import type { IO } from './io.js'
-import { loadMasterKey, requireMasterKey } from './keychain.js'
+import { MasterKey } from './master-key.js'
 import { storeRoot } from './paths.js'
 import type { Secret } from './redact.js'
 import { Store, emptyVault, type VaultData } from './store.js'
@@ -40,16 +40,18 @@ export class Session {
   readonly profileSource: ProfileSource
   /** The `arca use` profile, when arca.json no longer declares it. */
   readonly staleActiveProfile: string | null = null
+  /** Shared with the other Sessions of a command (init makes one per profile), so it's unlocked once. */
+  readonly keys: MasterKey
   quiet = false
   json = false
-  private master: Buffer | null = null
   private vaults = new Map<string, VaultData>()
 
   constructor(
     readonly io: IO,
-    opts: { projectDir?: string; profile?: string } = {},
+    opts: { projectDir?: string; profile?: string; keys?: MasterKey } = {},
   ) {
     this.store = new Store(storeRoot(io.env, io.platform))
+    this.keys = opts.keys ?? new MasterKey(this.store, io)
     const markers = safeMarkers(this.store)
     this.ctx = buildContext(io, markers)
     this.project = loadProject(opts.projectDir ? resolve(io.cwd, opts.projectDir) : io.cwd)
@@ -174,7 +176,7 @@ export class Session {
   private async migrateLegacyVault(): Promise<void> {
     if (!this.legacyVaultPending()) return
     const { id, defaultProfile } = this.requireProject().config
-    const master = await this.masterKey()
+    const master = await this.keys.unlock()
     const data = this.store.readVault(master, id, DEFAULT_PROFILE)
     this.store.writeVault(master, id, defaultProfile, data)
     this.store.removeVault(id, DEFAULT_PROFILE)
@@ -193,27 +195,20 @@ export class Session {
     return this.chain(profile).some((p) => this.ownsVault(p))
   }
 
-  async masterKey(create = false): Promise<Buffer> {
-    if (this.master) return this.master
-    this.master = create ? await loadMasterKey(this.store, this.io, { create: true }) : await requireMasterKey(this.store, this.io)
-    if (!this.master) throw new ArcaError('arca: no master key.')
-    return this.master
-  }
-
   /** A profile's own values. Doesn't touch the keychain when it has no vault. */
   async readVault(profile = this.profile): Promise<VaultData> {
     const cached = this.vaults.get(profile)
     if (cached) return cached
     if (!this.ownsVault(profile)) return emptyVault()
     if (profile === this.defaultProfile) await this.migrateLegacyVault()
-    const data = this.store.readVault(await this.masterKey(), this.projectId, profile)
+    const data = this.store.readVault(await this.keys.unlock(), this.projectId, profile)
     this.vaults.set(profile, data)
     return data
   }
 
   async writeVault(data: VaultData, profile = this.profile): Promise<void> {
     const project = this.requireProject()
-    const master = await this.masterKey(true)
+    const master = await this.keys.unlockOrCreate()
     if (profile === this.defaultProfile) await this.migrateLegacyVault()
     this.store.writeVault(master, project.config.id, profile, data)
     this.vaults.set(profile, data)
@@ -250,7 +245,7 @@ export class Session {
 
   async policy() {
     if (!this.project || !this.store.hasPolicy(this.project.config.id)) return { agentRun: 'scripts' as const }
-    return this.store.readPolicy(await this.masterKey(), this.project.config.id)
+    return this.store.readPolicy(await this.keys.unlock(), this.project.config.id)
   }
 
   /** Stored values of `profile` (with its chain) that count as secrets. */

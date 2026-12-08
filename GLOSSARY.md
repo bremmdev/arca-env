@@ -12,6 +12,14 @@ _Avoid_: keystore, secrets folder
 The encrypted values of one profile of one project, inside the store.
 _Avoid_: secrets file
 
+**Master key**:
+The one random key per store that encrypts every vault. It is unlocked at most once per command.
+_Avoid_: password, passphrase (a passphrase can protect the master key; it isn't the key)
+
+**Key storage**:
+Where the master key is kept: the OS keychain, or a file wrapped with a passphrase where no keychain persists (WSL, headless Linux).
+_Avoid_: backend in user-facing text
+
 **Profile**:
 A named set of values for the same declared variables, such as `ontwikkel` or `acceptatie`. A profile can extend another and inherit its values.
 _Avoid_: environment, stage (both get confused with `NODE_ENV`)

@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_PROFILE, isSensitive } from '../config.js'
 import { ArcaError } from '../errors.js'
-import { chooseBackend, loadMasterKey, passphraseCacheStatus } from '../keychain.js'
 import { scanEnvFiles, type Finding } from '../leakguard.js'
 import { unsupportedPlatformMessage } from '../messages.js'
 import { humanGate } from '../policy.js'
@@ -213,22 +212,19 @@ export async function doctorCommand(s: Session): Promise<number> {
 
   s.print(p('bold', '\nStore'))
   info(`Location: ${s.store.root}`)
-  const backend = chooseBackend(s.store, s.io)
-  info(`Key storage: ${backend === 'os' ? osKeychainName(s.io.platform) : 'passphrase (master.key.enc)'}`)
-  let master: Buffer | null = null
-  try {
-    master = await loadMasterKey(s.store, s.io, { create: false })
-    if (master) ok('Master key found')
-    else if (s.store.hasAnyVault()) {
-      bad('Master key missing, but vaults exist. They cannot be decrypted.')
-      problems++
-    } else info(`No master key yet (created on the first \`${arca()} set\`)`)
-  } catch (e) {
-    bad((e as Error).message.replace(/^arca: /, ''))
+  const key = await s.keys.status()
+  info(`Key storage: ${key.backend === 'os' ? osKeychainName(s.io.platform) : 'passphrase (master.key.enc)'}`)
+  const unlocked = key.key === 'found'
+  if (typeof key.key === 'object') {
+    bad(key.key.problem)
     problems++
-  }
-  if (backend === 'passphrase') {
-    const cache = await passphraseCacheStatus(s.store, s.io)
+  } else if (key.key === 'found') ok('Master key found')
+  else if (key.key === 'lost') {
+    bad('Master key missing, but vaults exist. They cannot be decrypted.')
+    problems++
+  } else info(`No master key yet (created on the first \`${arca()} set\`)`)
+  if (key.backend === 'passphrase') {
+    const cache = key.remembered
     if (cache === 'off') info('Passphrase cache: off (ARCA_PASSPHRASE_CACHE=0), so every run asks')
     else if (typeof cache === 'number') info(`Passphrase remembered until ${new Date(cache).toLocaleString()} (kernel keyring, cleared on reboot)`)
     else if (cache) warn(`Passphrase cache unavailable, so every run asks: ${cache.problem}`)
@@ -265,7 +261,7 @@ export async function doctorCommand(s: Session): Promise<number> {
       notStored((await variableSources(s, profile, { shell: s.io.env })).notStored)
       continue
     }
-    if (!master) continue
+    if (!unlocked) continue
     const sources = await variableSources(s, profile, { shell: s.io.env })
     const values = sources.stored
     if (profile === s.profile) active = values
@@ -301,7 +297,7 @@ export async function doctorCommand(s: Session): Promise<number> {
   // leak guard
   s.print(p('bold', '\nLeak guard (.env files)'))
   const files = envFilesForGuard(s)
-  const findings = scanEnvFiles(project, files, master ? await s.allSecrets() : [])
+  const findings = scanEnvFiles(project, files, unlocked ? await s.allSecrets() : [])
   if (files.length === 0) info('No .env files')
   else if (findings.length === 0) ok(`${plural(files.length, 'file')} checked, no secrets found: ${files.map((f) => f.name).join(', ')}`)
   for (const f of findings) {
@@ -323,8 +319,8 @@ export async function doctorCommand(s: Session): Promise<number> {
     }
   }
 
-  if (master) {
-    const policy = s.store.readPolicy(master, project.config.id)
+  if (unlocked) {
+    const policy = await s.policy()
     s.print(p('bold', '\nAgent policy'))
     info(policy.agentRun === 'scripts' ? 'Agents get secrets only through package.json scripts (default)' : 'Agents never get secrets (deny)')
   }
@@ -386,7 +382,7 @@ export async function policyCommand(s: Session, args: string[]): Promise<number>
     throw new ArcaError(`arca: usage: ${arca()} policy [show]  |  ${arca()} policy set agent-run <scripts|deny>`, 2)
   }
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} policy set agent-run ${value}` })
-  const master = await s.masterKey(true)
+  const master = await s.keys.unlockOrCreate()
   s.store.writePolicy(master, project.config.id, { agentRun: value as AgentRunPolicy })
   s.note(`${s.err('green', '✔')} agent-run is now ${value} for ${project.config.name}`)
   return 0

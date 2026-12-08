@@ -4,7 +4,6 @@ import { CONFIG_FILE, declareVars, invalidProfileName, isSensitive, newConfig, n
 import { tokenize } from '../context.js'
 import { DEV_FILES, isTemplateFile, readEnvFile, type EnvFile } from '../envfiles.js'
 import { ArcaError } from '../errors.js'
-import { chooseBackend } from '../keychain.js'
 import { isPublicName, secretReason } from '../leakguard.js'
 import { agentsSnippet, unsupportedPlatformMessage } from '../messages.js'
 import { humanGate } from '../policy.js'
@@ -170,13 +169,12 @@ export async function initCommand(s: Session, opts: InitOptions): Promise<number
   ok(`${created ? 'Created' : 'Updated'} arca.json${created ? ` (id ${parseProject(readFileSync(configFile, 'utf8'), configFile).config.id})` : ''}`)
 
   // 3. Import the secret values (humans only).
-  const session = new Session(io) // reload with the new arca.json
+  const session = new Session(io, { keys: s.keys }) // reload with the new arca.json
   let imported = 0
   const profileImports = plans.filter((p) => p.store.size > 0)
   if ((secretKeys.length || profileImports.length) && opts.import !== false) {
     try {
       await humanGate(io, session.ctx, { kind: 'write', command: `${arca()} import` })
-      const hadKey = session.store.readGlobalConfig().keychain !== undefined
       if (secretKeys.length) {
         const vault = await session.readVault()
         for (const k of secretKeys) {
@@ -189,13 +187,13 @@ export async function initCommand(s: Session, opts: InitOptions): Promise<number
         await session.writeVault(vault)
       }
       for (const plan of profileImports) {
-        const ps = new Session(io, { profile: plan.name })
+        const ps = new Session(io, { profile: plan.name, keys: s.keys })
         const vault = await ps.readVault()
         for (const [k, v] of plan.store) storeValue(vault, k, v, `import:${plan.file.name}`)
         await ps.writeVault(vault)
         imported += plan.store.size
       }
-      if (!hadKey) ok(`Master key created in ${chooseBackend(session.store, io) === 'os' ? keychainLabel(io.platform) : 'a passphrase-protected file'}`)
+      if (s.keys.created) ok(`Master key created in ${s.keys.backend === 'os' ? keychainLabel(io.platform) : 'a passphrase-protected file'}`)
       const per = profileImports.length ? ` (${[`${session.defaultProfile}: ${secretKeys.length}`, ...profileImports.map((p) => `${p.name}: ${p.store.size}`)].join(', ')})` : ''
       ok(`Imported ${plural(imported, 'secret')} into arca${per}`)
       ok('Your .env files were not changed')

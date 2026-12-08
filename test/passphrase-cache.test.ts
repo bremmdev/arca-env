@@ -2,7 +2,8 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { newMasterKey, wrapMasterKey } from '../src/crypto.js'
-import { forgetCachedKey, loadMasterKey } from '../src/keychain.js'
+import { forgetCachedKey } from '../src/keychain.js'
+import { MasterKey } from '../src/master-key.js'
 import { main } from '../src/main.js'
 import { Store } from '../src/store.js'
 import { PASSPHRASE, fakeIO, tempDir, tempStore, type Answers } from './helpers.js'
@@ -44,8 +45,8 @@ function passphraseStore(): Store {
   return store
 }
 
-const unlock = (store: Store, o: Parameters<typeof io>[1] = {}) => loadMasterKey(store, io(store, { answers: { password: [PASSPHRASE] }, ...o }), { create: false })
-const quietly = (store: Store, o: Parameters<typeof io>[1] = {}) => loadMasterKey(store, io(store, o), { create: false })
+const unlock = (store: Store, o: Parameters<typeof io>[1] = {}) => new MasterKey(store, io(store, { answers: { password: [PASSPHRASE] }, ...o })).unlock()
+const quietly = (store: Store, o: Parameters<typeof io>[1] = {}) => new MasterKey(store, io(store, o)).unlock()
 
 describe.runIf(keyutils)('passphrase cache (Linux with a usable kernel keyring)', () => {
   it('the first unlock is remembered: the next run asks nothing', async () => {
@@ -58,13 +59,13 @@ describe.runIf(keyutils)('passphrase cache (Linux with a usable kernel keyring)'
     const store = new Store(tempDir())
     used.push(store)
     writeFileSync(join(store.root, 'config.json'), JSON.stringify({ keychain: 'passphrase' }))
-    const key = await loadMasterKey(store, io(store, { answers: { password: [PASSPHRASE, PASSPHRASE] } }), { create: true })
+    const key = await new MasterKey(store, io(store, { answers: { password: [PASSPHRASE, PASSPHRASE] } })).unlockOrCreate()
     expect(await quietly(store)).toEqual(key)
   })
 
   it('a wrong passphrase is not remembered', async () => {
     const store = passphraseStore()
-    await expect(loadMasterKey(store, io(store, { answers: { password: ['wrong-passphrase'] } }), { create: false })).rejects.toThrow('wrong passphrase')
+    await expect(new MasterKey(store, io(store, { answers: { password: ['wrong-passphrase'] } })).unlock()).rejects.toThrow('wrong passphrase')
     await expect(quietly(store)).rejects.toThrow('unexpected password prompt')
   })
 
