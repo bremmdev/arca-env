@@ -23,7 +23,7 @@ Usage: ${arca()} <command> [options]    (inside package.json scripts, plain "arc
 Everyday
   run [opts] -- <cmd>     Run a command with the project's secrets injected, output masked
                           --only A,B      inject only these
-                          --passthrough   run without the store, checking required vars (like CI)
+                          --passthrough   nothing stored here: fail on missing required vars, like CI
                           --no-override   let values inherited from the shell win over arca
   list, ls                Variables and where each one comes from (names only, never values)
   check [--strict]        Exit 1 if required variables are missing (--strict: also on leak-guard findings)

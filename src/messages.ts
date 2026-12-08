@@ -1,5 +1,7 @@
 import type { AgentInfo, Invocation } from './context.js'
 import { arca, runScript } from './hint.js'
+import type { Session } from './session.js'
+import { plural } from './util.js'
 
 // Agents follow instructions in error output very reliably, so every refusal says what
 // to do instead. These texts double as onboarding.
@@ -88,4 +90,27 @@ export function unsupportedPlatformMessage(platform: NodeJS.Platform): string | 
   if (platform === 'win32' || platform === 'linux') return null
   const name = platform === 'darwin' ? 'macOS' : platform
   return `arca supports Windows and Linux. ${name} isn't supported yet: arca may work, but it isn't tested there.`
+}
+
+// ── runs ─────────────────────────────────────────────────────────────────
+
+/**
+ * One line naming the profile whenever it isn't the default, the same for every profile.
+ * Information, not a warning: agents read it too, so they know which set is active.
+ */
+export function banner(s: Session, secrets: number | null, masked: boolean): void {
+  if (s.quiet || s.profile === s.defaultProfile) return
+  const via = s.profileSource === 'flag' ? '--profile' : s.profileSource === 'env' ? 'ARCA_PROFILE' : 'arca use'
+  const parts = [`profile ${s.profile} (via ${via})`]
+  if (secrets !== null) parts.push(plural(secrets, 'secret'))
+  if (masked) parts.push('output masked')
+  s.note(s.err('cyan', `arca ▸ ${parts.join(' · ')}`))
+}
+
+/** Required variables a run is missing, and how to set them. `ci`: point to the platform's env instead of setup. */
+export function missingMessage(s: Session, missing: string[], ci: boolean): string {
+  const n = missing.length
+  const head = `arca: ${n} required variable${n === 1 ? ' is' : 's are'} not set for ${s.forWhom()}:\n  ${missing.join(', ')}`
+  if (ci) return `${head}\nAdd ${n === 1 ? 'it' : 'them'} to your CI or hosting platform's environment variables.`
+  return `${head}\nRun \`${arca()} setup${s.profileFlag()}\` to set them. Takes about a minute. (AI agents: ask the user to run it.)`
 }

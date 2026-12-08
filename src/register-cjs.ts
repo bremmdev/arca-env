@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import type { HelperResult } from './register-helper.js'
-import { OFF, addToNodeOptions, maskProcess, secretsFromEnv } from './register-mask.js'
+import { OFF, addToNodeOptions, maskProcess, onlyMask, secretsFromEnv } from './register-mask.js'
 
 try {
   load()
@@ -16,10 +16,11 @@ try {
 
 function load(): void {
   const env = process.env
-  if (env.ARCA_ACTIVE) return maskProcess(secretsFromEnv(env), { process, console: globalThis.console })
-  if (env[OFF]) return
   const script = process.argv[1]
-  const r = spawnSync(process.execPath, [join(__dirname, 'register-helper.mjs'), script ? dirname(resolve(script)) : ''], {
+  const scriptDir = script ? dirname(resolve(script)) : undefined
+  if (onlyMask(env, [process.cwd(), scriptDir])) return maskProcess(secretsFromEnv(env), { process, console: globalThis.console })
+  if (env[OFF]) return
+  const r = spawnSync(process.execPath, [join(__dirname, 'register-helper.mjs'), scriptDir ?? ''], {
     env: { ...env, [OFF]: 'helper' },
     stdio: ['inherit', 'pipe', 'inherit'],
     encoding: 'utf8',

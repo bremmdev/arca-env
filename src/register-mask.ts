@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { MessagePort, isMainThread } from 'node:worker_threads'
+import { findConfigFile } from './config.js'
 import { installConsoleGuard, maskContextFiles } from './guard.js'
 import { Redactor, needlesFor, type Secret } from './redact.js'
 
@@ -23,6 +25,29 @@ export function secretsFromEnv(env: NodeJS.ProcessEnv): Secret[] {
     .split(',')
     .filter(Boolean)
     .map((name) => ({ name, value: env[name] ?? '' }))
+}
+
+/**
+ * Whether the register in this process should only mask: a run put its values in the env
+ * (ARCA_ACTIVE), and they're this project's, or there's nothing to load here instead (no
+ * arca.json, or a register above decided not to load). The run plan makes the same call for
+ * `arca run`; this is its cheap twin, so the entries don't import the loader just to mask.
+ * `dirs`: where to look for arca.json, like the loader (the working folder, then the script's).
+ */
+export function onlyMask(env: NodeJS.ProcessEnv, dirs: (string | undefined)[]): boolean {
+  if (!env.ARCA_ACTIVE) return false
+  // The CommonJS entry's helper writes the values to its parent over stdout: never mask that.
+  if (env[OFF]) return env[OFF] !== 'helper'
+  for (const dir of dirs) {
+    const file = dir && findConfigFile(dir)
+    if (!file) continue
+    try {
+      return (JSON.parse(readFileSync(file, 'utf8')) as { id?: unknown }).id === env.ARCA_ACTIVE
+    } catch {
+      return true // the loader would fail on it too
+    }
+  }
+  return true
 }
 
 const MASKED = Symbol.for('arca.register.masked')

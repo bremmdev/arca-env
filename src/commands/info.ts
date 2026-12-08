@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DEFAULT_PROFILE, isSensitive } from '../config.js'
-import { isTemplateFile, loadEnvFiles } from '../envfiles.js'
 import { ArcaError } from '../errors.js'
 import { chooseBackend, loadMasterKey, passphraseCacheStatus } from '../keychain.js'
 import { scanEnvFiles, type Finding } from '../leakguard.js'
@@ -9,6 +8,7 @@ import { unsupportedPlatformMessage } from '../messages.js'
 import { humanGate } from '../policy.js'
 import { MIN_NEEDLE_LENGTH } from '../redact.js'
 import { gitRemote, type ResolvedVar, type Session } from '../session.js'
+import { envFilesForGuard, packageRoot, variableSources, type VariableSources } from '../sources.js'
 import type { AgentRunPolicy, VaultData } from '../store.js'
 import { pad, type Paint, type Style } from '../style.js'
 import { plural, shortDate } from '../util.js'
@@ -19,7 +19,7 @@ import { KNOWN_TOOLS, firstCommand } from './init.js'
 
 interface Row {
   name: string
-  status: 'arca' | 'env-file' | 'env-file-sensitive' | 'missing' | 'unset'
+  status: 'arca' | 'shell' | 'env-file' | 'env-file-sensitive' | 'missing' | 'unset'
   source?: string
   /** For values from arca: the profile that stores it (differs from the row's profile when inherited). */
   profile?: string
@@ -31,25 +31,15 @@ interface Row {
   description?: string
 }
 
-function rows(s: Session, values: Map<string, ResolvedVar>, profile = s.profile): Row[] {
-  const project = s.requireProject()
-  const decls = project.config.vars
-  const files = s.envFilesFor(profile).filter((f) => !isTemplateFile(f.name))
-  // Files arca loads become process env, which beats the files a framework loads itself.
-  // Among arca's own envFiles, later ones win.
-  const loaded = s.envFiles(profile).map((f) => resolve(project.root, f))
-  const ranked = [...files].sort((a, b) => loaded.indexOf(b.path) - loaded.indexOf(a.path))
-  const inFile = (name: string) => ranked.find((f) => f.entries.some((e) => e.key === name && e.value !== ''))
-  const names = [...new Set([...Object.keys(decls), ...values.keys()])]
-  return names.map((name) => {
-    const d = decls[name]
-    const stored = values.get(name)
-    const sensitive = isSensitive(d)
-    const file = inFile(name)
-    const base = { name, sensitive, required: Boolean(d?.required), declared: Boolean(d), description: d?.description }
-    if (stored) return { ...base, status: 'arca', profile: stored.profile, inherited: stored.profile !== profile, updatedAt: stored.updatedAt }
-    if (file) return { ...base, status: sensitive ? 'env-file-sensitive' : 'env-file', source: relative(project.root, file.path) || file.name }
-    return { ...base, status: d?.required ? 'missing' : 'unset' }
+/** One row per variable, named after the source that wins. */
+function rows(sources: VariableSources): Row[] {
+  return sources.vars.map((v) => {
+    const base = { name: v.name, sensitive: v.sensitive, required: v.required, declared: v.declared, description: v.description }
+    const top = v.sources[0]
+    if (!top) return { ...base, status: v.required ? 'missing' : 'unset' }
+    if (top.kind === 'vault') return { ...base, status: 'arca', profile: top.profile, inherited: top.inherited, updatedAt: top.updatedAt }
+    if (top.kind === 'shell') return { ...base, status: 'shell' }
+    return { ...base, status: v.sensitive ? 'env-file-sensitive' : 'env-file', source: top.file }
   })
 }
 
@@ -57,6 +47,8 @@ function statusText(r: Row, p: Paint): string {
   switch (r.status) {
     case 'arca':
       return r.inherited ? p('green', `✔ arca ↳ ${r.profile}`) : p('green', '✔ arca')
+    case 'shell':
+      return p('cyan', '✔ shell')
     case 'env-file':
       return p('cyan', `✔ ${r.source}`)
     case 'env-file-sensitive':
@@ -71,8 +63,7 @@ function statusText(r: Row, p: Paint): string {
 export async function listCommand(s: Session): Promise<number> {
   const project = s.requireProject()
   s.warnConfig()
-  const values = await s.resolve()
-  const list = rows(s, values)
+  const list = rows(await variableSources(s, s.profile, { shell: s.io.env }))
   if (s.json) {
     s.print(JSON.stringify(list.map(({ description, inherited, ...r }) => ({ ...r, description: description ?? null })), null, 2))
     return 0
@@ -104,11 +95,12 @@ async function listMatrix(s: Session): Promise<number> {
   const p = s.out
   const profiles = s.profiles
   const tables = new Map<string, Map<string, Row>>()
-  for (const profile of profiles) tables.set(profile, new Map(rows(s, await s.resolve(profile), profile).map((r) => [r.name, r])))
+  for (const profile of profiles) tables.set(profile, new Map(rows(await variableSources(s, profile, { shell: s.io.env })).map((r) => [r.name, r])))
   const names = [...new Set([...tables.values()].flatMap((t) => [...t.keys()]))]
   const cell = (r: Row | undefined): [string, Style] => {
     if (!r) return ['–', 'dim']
     if (r.status === 'arca') return r.inherited ? [`↳ ${r.profile}`, 'green'] : ['✔ set', 'green']
+    if (r.status === 'shell') return ['shell', 'cyan']
     if (r.status === 'env-file') return [r.source!, 'cyan']
     if (r.status === 'env-file-sensitive') return [`⚠ ${r.source}`, 'yellow']
     if (r.status === 'missing') return ['✖ missing', 'red']
@@ -151,22 +143,13 @@ interface CheckResult {
 }
 
 async function checkProfile(s: Session, profile: string): Promise<CheckResult> {
-  const project = s.requireProject()
-  const values = await s.resolve(profile)
-  const files = s.envFilesFor(profile).filter((f) => !isTemplateFile(f.name))
-  const envFileValues = loadEnvFiles(project.root, s.envFiles(profile))
-  const present = (name: string) =>
-    values.has(name) ||
-    Boolean(s.io.env[name]) ||
-    Boolean(envFileValues[name]) ||
-    files.some((f) => f.entries.some((e) => e.key === name && e.value !== ''))
-  const required = Object.entries(project.config.vars).filter(([, d]) => d.required)
+  const sources = await variableSources(s, profile, { shell: s.io.env })
   return {
     profile,
-    required: required.length,
-    missing: required.filter(([n]) => !present(n)).map(([n]) => n),
-    misplaced: required.filter(([n, d]) => isSensitive(d) && !values.has(n) && !s.io.env[n] && present(n)).map(([n]) => n),
-    undeclared: [...values.keys()].filter((n) => !(n in project.config.vars)),
+    required: sources.vars.filter((v) => v.required).length,
+    missing: sources.missing,
+    misplaced: sources.vars.filter((v) => v.required && v.sensitive && v.sources[0]?.kind === 'file').map((v) => v.name),
+    undeclared: sources.vars.filter((v) => !v.declared).map((v) => v.name),
   }
 }
 
@@ -175,7 +158,7 @@ export async function checkCommand(s: Session, opts: { strict?: boolean; allProf
   s.warnConfig()
   const results: CheckResult[] = []
   for (const profile of opts.allProfiles ? s.profiles : [s.profile]) results.push(await checkProfile(s, profile))
-  const findings = scanEnvFiles(project, s.envFilesForGuard(), await s.allSecrets())
+  const findings = scanEnvFiles(project, envFilesForGuard(s), await s.allSecrets())
   const missingAny = results.some((r) => r.missing.length > 0)
 
   if (s.json) {
@@ -274,26 +257,28 @@ export async function doctorCommand(s: Session): Promise<number> {
   let active: Map<string, ResolvedVar> | null = null
   for (const profile of s.profiles) {
     const label = s.multiProfile ? `${profile}: ` : ''
+    const notStored = (names: string[]) => {
+      if (names.length) warn(`${label}required secrets not stored: ${names.join(', ')}. Run \`${arca()} setup${s.profileFlag(profile)}\`.`)
+    }
     if (!s.hasVault(profile)) {
       info(`${label}no secrets stored on this machine yet`)
-      const missing = Object.entries(decls).filter(([, d]) => d.required && isSensitive(d)).map(([n]) => n)
-      if (missing.length) warn(`${label}required secrets not stored: ${missing.join(', ')}. Run \`${arca()} setup${s.profileFlag(profile)}\`.`)
+      notStored((await variableSources(s, profile, { shell: s.io.env })).notStored)
       continue
     }
     if (!master) continue
-    const values = await s.resolve(profile)
+    const sources = await variableSources(s, profile, { shell: s.io.env })
+    const values = sources.stored
     if (profile === s.profile) active = values
     const own = [...values.values()].filter((v) => v.profile === profile).length
     const inherited = values.size - own
     ok(`${label}${plural(own, 'secret')} stored${inherited ? `, ${inherited} inherited` : ''}`)
     const short = [...values].filter(([n, v]) => v.profile === profile && isSensitive(decls[n]) && v.value.length < MIN_NEEDLE_LENGTH)
     for (const [n] of short) warn(`${label}${n} is shorter than ${MIN_NEEDLE_LENGTH} characters, so it isn't masked in output`)
-    const missing = Object.entries(decls).filter(([n, d]) => d.required && isSensitive(d) && !values.has(n)).map(([n]) => n)
-    if (missing.length) warn(`${label}required secrets not stored: ${missing.join(', ')}. Run \`${arca()} setup${s.profileFlag(profile)}\`.`)
+    notStored(sources.notStored)
   }
 
   // package.json scripts
-  const pkgFile = join(s.packageRoot() ?? project.root, 'package.json')
+  const pkgFile = join(packageRoot(s) ?? project.root, 'package.json')
   if (existsSync(pkgFile)) {
     s.print(p('bold', '\nScripts'))
     const scripts = (JSON.parse(readFileSync(pkgFile, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
@@ -315,7 +300,7 @@ export async function doctorCommand(s: Session): Promise<number> {
 
   // leak guard
   s.print(p('bold', '\nLeak guard (.env files)'))
-  const files = s.envFilesForGuard()
+  const files = envFilesForGuard(s)
   const findings = scanEnvFiles(project, files, master ? await s.allSecrets() : [])
   if (files.length === 0) info('No .env files')
   else if (findings.length === 0) ok(`${plural(files.length, 'file')} checked, no secrets found: ${files.map((f) => f.name).join(', ')}`)
@@ -373,12 +358,11 @@ export async function statusCommand(s: Session, version: string): Promise<number
   }
   s.warnConfig()
   const project = s.project
-  const values = await s.resolve()
-  const list = rows(s, values)
-  const missing = list.filter((r) => r.status === 'missing').map((r) => r.name)
+  const sources = await variableSources(s, s.profile, { shell: s.io.env })
+  const missing = sources.missing
   s.print(`\nProject   ${project.config.name} (${project.config.id})`)
   if (s.multiProfile) s.print(`Profile   ${s.profile}${activeWhy(s)}  ${p('dim', `(profiles: ${s.profiles.join(', ')})`)}`)
-  s.print(`Secrets   ${values.size} stored${missing.length ? p('red', `, missing: ${missing.join(', ')}`) : ''}`)
+  s.print(`Secrets   ${sources.stored.size} stored${missing.length ? p('red', `, missing: ${missing.join(', ')}`) : ''}`)
   const policy = await s.policy()
   s.print(`Agents    ${policy.agentRun === 'scripts' ? 'package scripts only, output masked' : 'denied'}`)
   s.print(`You       ${s.ctx.agent.detected ? `AI agent (${s.ctx.agent.name} via ${s.ctx.agent.via})` : s.ctx.interactiveOutput ? 'interactive terminal' : 'non-interactive'}`)

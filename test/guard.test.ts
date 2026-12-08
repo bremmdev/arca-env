@@ -93,12 +93,15 @@ describe('console guard', () => {
     expect(host.console).toBe(c)
   })
 
-  it('is preloaded through NODE_OPTIONS with names only', () => {
-    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: '--max-old-space-size=4096', ADMIN_PASSWORD: SECRET.value }
-    addConsoleGuard(env, ['ADMIN_PASSWORD'], 'C:\\Program Files\\arca\\dist\\guard.mjs')
-    expect(env.ARCA_MASK).toBe('ADMIN_PASSWORD')
+  it('is preloaded through NODE_OPTIONS once, when ARCA_MASK names values', () => {
+    const guard = 'C:\\Program Files\\arca\\dist\\guard.mjs'
+    const none: NodeJS.ProcessEnv = { NODE_OPTIONS: '--max-old-space-size=4096' }
+    addConsoleGuard(none, guard)
+    expect(none.NODE_OPTIONS).toBe('--max-old-space-size=4096')
+    const env: NodeJS.ProcessEnv = { NODE_OPTIONS: '--max-old-space-size=4096', ADMIN_PASSWORD: SECRET.value, ARCA_MASK: 'ADMIN_PASSWORD' }
+    addConsoleGuard(env, guard)
     expect(env.NODE_OPTIONS).toMatch(/^--max-old-space-size=4096 --import=file:\/\/\/.*Program%20Files.*guard\.mjs$/)
-    addConsoleGuard(env, ['ADMIN_PASSWORD'], 'C:\\Program Files\\arca\\dist\\guard.mjs')
+    addConsoleGuard(env, guard)
     expect(env.NODE_OPTIONS!.match(/--import/g)).toHaveLength(1)
   })
 })
