@@ -1,9 +1,9 @@
 import { resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
-import { RUN_OPTIONS_WITH_VALUE } from './context.js'
 import { ArcaError, EXIT_USAGE } from './errors.js'
 import { arca, detectPackageManager, setPackageManager } from './hint.js'
 import type { IO } from './io.js'
+import { RUN_OPTIONS, splitRunArgs } from './package-scripts.js'
 import { runCommand } from './runner.js'
 import { Session } from './session.js'
 import { suggest } from './util.js'
@@ -235,25 +235,8 @@ function splitList(v: unknown): string[] | undefined {
 
 /** `arca run [opts] [--] <cmd…>`: arca's options end at `--` or at the first non-option. */
 async function run(args: string[], io: IO): Promise<number> {
-  const own: string[] = []
-  let i = 0
-  for (; i < args.length; i++) {
-    const a = args[i]!
-    if (a === '--') {
-      i++
-      break
-    }
-    if (!a.startsWith('-')) break
-    own.push(a)
-    if (RUN_OPTIONS_WITH_VALUE.has(a) && i + 1 < args.length) own.push(args[++i]!)
-  }
-  const command = args.slice(i)
-  const { values } = parse(own, {
-    only: { type: 'string' },
-    passthrough: { type: 'boolean' },
-    'no-override': { type: 'boolean' },
-    ...profileOption,
-  })
+  const { options, command } = splitRunArgs(args)
+  const { values } = parse(options, RUN_OPTIONS)
   const s = session(io, values)
   return runCommand(s, {
     command,

@@ -1,5 +1,6 @@
-import type { AgentInfo, Invocation } from './context.js'
+import type { AgentInfo } from './context.js'
 import { arca, runScript } from './hint.js'
+import type { Invocation } from './package-scripts.js'
 import type { Session } from './session.js'
 import { plural } from './util.js'
 

@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { isBuildScript } from '../src/init/scripts.js'
 import { member, parseJsonc } from '../src/jsonc.js'
+import { isBuildScript } from '../src/package-scripts.js'
 import { declareSecrets, findWranglerConfig, planSecrets } from '../src/wrangler.js'
 import { tempDir } from './helpers.js'
 
@@ -135,6 +135,11 @@ describe('isBuildScript', () => {
     ['tsc && vite build', false],
     ['wrangler deploy', false],
     ['esbuild build', false],
+    // Wrapped builds: the command `arca run` starts.
+    ['arca run -- astro build', true],
+    ['arca run astro build', true],
+    ['npx arca run -p staging -- npx vite build', true],
+    ['arca run -- astro dev', false],
   ])('%s → %s', (script, expected) => {
     expect(isBuildScript(script)).toBe(expected)
   })
