@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Redactor, needlesFor } from '../src/redact.js'
 import { loadSecrets } from '../src/register.js'
-import { addToNodeOptions, isJestMain, maskDeep, maskJsonStringify, maskProcess, maskWorkerMessages, maskWrites } from '../src/register-mask.js'
+import { addToNodeOptions, isJestMain, maskDeep, maskJsonStringify, maskProcess, maskWorkerMessages, maskWrites, onlyMask } from '../src/register-mask.js'
 import { PASSPHRASE, cleanEnv, fakeIO, harness, tempDir, writeJson, type Harness } from './helpers.js'
 
 const KEY = 'sk_test_register_4f8a2c9e'
@@ -160,6 +160,21 @@ describe('register: loading', () => {
     const io = proc(h)
     expect(await loadSecrets(io)).toEqual({ kind: 'skipped', reason: 'no-vault' })
     expect(io.err()).toContain('no secrets stored for acme-web')
+  })
+})
+
+describe('register: the entries', () => {
+  it("only mask under a run of this project, or with nothing to load here", () => {
+    const dir = tempDir()
+    writeJson(join(dir, 'arca.json'), { id: ID, name: 'acme-web' })
+    const elsewhere = tempDir()
+    expect(onlyMask({}, [dir])).toBe(false) // not under a run: load
+    expect(onlyMask({ ARCA_ACTIVE: ID }, [dir])).toBe(true)
+    expect(onlyMask({ ARCA_ACTIVE: 'arc_otherproject2222' }, [dir])).toBe(false) // another project's run: load ours
+    expect(onlyMask({ ARCA_ACTIVE: 'arc_otherproject2222' }, [elsewhere, dir])).toBe(false) // found from the script's folder
+    expect(onlyMask({ ARCA_ACTIVE: 'arc_otherproject2222' }, [elsewhere])).toBe(true) // no arca.json
+    expect(onlyMask({ ARCA_ACTIVE: 'arc_otherproject2222', ARCA_REGISTER: 'agent' }, [dir])).toBe(true) // a register above didn't load
+    expect(onlyMask({ ARCA_ACTIVE: ID, ARCA_REGISTER: 'helper' }, [dir])).toBe(false) // the CommonJS helper's stdout carries the values
   })
 })
 

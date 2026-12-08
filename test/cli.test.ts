@@ -269,14 +269,6 @@ describe('teammates, CI and edge cases', () => {
     expect(status.io.out()).not.toContain('setup')
   })
 
-  it('nested runs reuse the outer run instead of injecting again', async () => {
-    const h = project()
-    await h.human(['setup'], { answers: { password: [STRIPE], confirm: [true] } })
-    // An outer arca run always passes both on to its child.
-    const { io } = await h.human(['run', '--', 'node', 'print.js'], { env: { ARCA_ACTIVE: 'arc_teammate2222222222', ARCA_PROFILE: 'default' } })
-    expect(io.out()).toContain('stripe-ok=false') // the outer arca would have injected it
-  })
-
   it('without arca.json, run just runs the command', async () => {
     const h = harness()
     writeFileSync(join(h.dir, 'print.js'), PRINT)
