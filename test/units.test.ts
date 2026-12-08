@@ -276,7 +276,7 @@ describe('arca.json', () => {
 void cleanEnv
 
 describe('init: why scripts stay unwrapped', async () => {
-  const { skipReason } = await import('../src/commands/init.js')
+  const { skipReason } = await import('../src/init/scripts.js')
   // The scripts of a real TanStack Start project (after `arca init`).
   const scripts: Record<string, string> = {
     dev: 'arca run -- vite dev --port 3000',

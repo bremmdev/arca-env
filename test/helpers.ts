@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { AGENT_MARKERS } from '../src/context.js'
 import { newMasterKey, wrapMasterKey } from '../src/crypto.js'
 import type { IO, Prompts } from '../src/io.js'
+import type { KeyStorage } from '../src/master-key.js'
 import { main } from '../src/main.js'
 
 export const PASSPHRASE = 'test-passphrase-123'
@@ -112,4 +113,22 @@ export function harness(dir = tempDir(), store = tempStore()): Harness {
 
 export function writeJson(file: string, data: unknown): void {
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+}
+
+/** Key storage in memory, for tests at the MasterKey interface. `reads` counts unlocks; `fail` makes every call throw. */
+export function memoryStorage(o: { fail?: string } = {}): KeyStorage & { key: Buffer | null; reads: number } {
+  const m = {
+    key: null as Buffer | null,
+    reads: 0,
+    async read() {
+      m.reads++
+      if (o.fail) throw new Error(o.fail)
+      return m.key
+    },
+    async write(key: Buffer) {
+      if (o.fail) throw new Error(o.fail)
+      m.key = key
+    },
+  }
+  return m
 }

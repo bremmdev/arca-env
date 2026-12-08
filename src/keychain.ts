@@ -1,20 +1,19 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { MASTER_KEY_BYTES, newMasterKey, unwrapMasterKey, wrapMasterKey, type WrappedKey } from './crypto.js'
+import { MASTER_KEY_BYTES, unwrapMasterKey, wrapMasterKey, type WrappedKey } from './crypto.js'
 import { ArcaError } from './errors.js'
 import type { IO } from './io.js'
+import type { KeyStorage } from './master-key.js'
 import { arca, installCommand } from './hint.js'
 import { atomicWrite, ensureDir, type Store } from './store.js'
 import { storeRoot } from './paths.js'
 
-// One random master key per user, kept in the OS keychain (Windows Credential Manager,
-// Linux Secret Service). Where no persistent keychain exists (WSL, headless Linux),
-// it's wrapped with a passphrase instead.
+// The two places a master key is kept (see master-key.ts, which picks one): the OS keychain
+// (Windows Credential Manager, Linux Secret Service), or, where no persistent keychain exists
+// (WSL, headless Linux), a file wrapped with a passphrase.
 
 const SERVICE = 'arca'
-
-export type Backend = 'os' | 'passphrase'
 
 /** The keychain account. A custom ARCA_HOME gets its own entry so stores never share keys by accident. */
 export function keychainAccount(store: Store, io: IO): string {
@@ -22,30 +21,6 @@ export function keychainAccount(store: Store, io: IO): string {
   if (store.root === defaultRoot) return 'master-key/v1'
   const hash = createHash('sha256').update(store.root).digest('hex').slice(0, 12)
   return `master-key/v1/${hash}`
-}
-
-/** The backend this store was created with, or the one ARCA_KEYCHAIN asks for. */
-function configuredBackend(store: Store, io: IO): Backend | undefined {
-  const configured = store.readGlobalConfig().keychain ?? io.env.ARCA_KEYCHAIN
-  return configured === 'os' || configured === 'passphrase' ? configured : undefined
-}
-
-export function chooseBackend(store: Store, io: IO): Backend {
-  const configured = configuredBackend(store, io)
-  if (configured) return configured
-  if (io.platform === 'linux') {
-    const wsl = Boolean(io.env.WSL_DISTRO_NAME) || readSafe('/proc/version').toLowerCase().includes('microsoft')
-    if (wsl || !io.env.DBUS_SESSION_BUS_ADDRESS) return 'passphrase'
-  }
-  return 'os'
-}
-
-function readSafe(file: string): string {
-  try {
-    return readFileSync(file, 'utf8')
-  } catch {
-    return ''
-  }
 }
 
 async function osEntry() {
@@ -60,63 +35,16 @@ async function osEntry() {
   }
 }
 
-export interface MasterKeyOptions {
-  /** Create the key if it doesn't exist yet (only for writes). */
-  create: boolean
+export function osKeychain(store: Store, io: IO): KeyStorage {
+  return { read: () => readOsKey(store, io), write: (key) => writeOsKey(store, io, key) }
 }
 
-export async function loadMasterKey(store: Store, io: IO, opts: MasterKeyOptions): Promise<Buffer | null> {
-  const backend = chooseBackend(store, io)
-  // On Linux before the first key, 'os' is a guess from D-Bus being there. If the Secret
-  // Service doesn't actually work, the store gets a passphrase instead of an error.
-  const guessed = backend === 'os' && io.platform === 'linux' && configuredBackend(store, io) === undefined
-  let key: Buffer | null
-  if (backend === 'passphrase') key = await readPassphraseKey(store, io)
-  else {
-    try {
-      key = await readOsKey(store, io)
-    } catch (e) {
-      if (!guessed) throw e
-      key = null
-    }
+export function passphraseFile(store: Store, io: IO): KeyStorage {
+  return {
+    read: () => readPassphraseKey(store, io),
+    write: (key) => writePassphraseKey(store, io, key),
+    remembered: () => passphraseCacheStatus(store, io),
   }
-  if (key) return key
-  if (!opts.create) return null
-  if (store.hasAnyVault()) {
-    throw new ArcaError(
-      'arca: the master key is missing from your keychain, but encrypted vaults exist in\n' +
-        `  ${store.root}\n` +
-        'Without the key they cannot be decrypted. Restore the keychain entry, or delete that folder to start over.',
-    )
-  }
-  if (!guessed) return createMasterKey(store, io, backend)
-  try {
-    return await createMasterKey(store, io, 'os')
-  } catch (e) {
-    const reason = (e as Error).message.replace(/^arca: /, '').split('\n')[0]
-    io.stderr.write(`arca: no working Secret Service keyring (${reason}). Using a passphrase instead.\n`)
-    return createMasterKey(store, io, 'passphrase')
-  }
-}
-
-async function createMasterKey(store: Store, io: IO, backend: Backend): Promise<Buffer> {
-  const fresh = newMasterKey()
-  if (backend === 'os') await writeOsKey(store, io, fresh)
-  else await writePassphraseKey(store, io, fresh)
-  store.writeGlobalConfig({ ...store.readGlobalConfig(), keychain: backend })
-  return fresh
-}
-
-/** Like loadMasterKey without create, but fails with a clear message. */
-export async function requireMasterKey(store: Store, io: IO): Promise<Buffer> {
-  const key = await loadMasterKey(store, io, { create: false })
-  if (!key) {
-    throw new ArcaError(
-      'arca: no master key found, so the stored secrets cannot be decrypted.\n' +
-        `  Store: ${store.root}\n  Run \`${arca()} doctor\` for details.`,
-    )
-  }
-  return key
 }
 
 async function osKeyEntry(store: Store, io: IO) {
@@ -283,8 +211,8 @@ export async function forgetCachedKey(store: Store, io: IO): Promise<void> {
   }
 }
 
-/** For `doctor`: until when a typed passphrase is remembered, 'off', why it can't be, or null when nothing is cached. */
-export async function passphraseCacheStatus(store: Store, io: IO): Promise<number | 'off' | { problem: string } | null> {
+/** Until when a typed passphrase is remembered, 'off', why it can't be, or null when nothing is cached. */
+async function passphraseCacheStatus(store: Store, io: IO): Promise<number | 'off' | { problem: string } | null> {
   if (io.platform !== 'linux' || io.env.ARCA_PASSPHRASE) return null
   if (cacheMs(io) === 0) return 'off'
   const file = wrappedFile(store)

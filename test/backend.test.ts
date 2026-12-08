@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { chooseBackend, loadMasterKey } from '../src/keychain.js'
+import { MasterKey, chooseBackend } from '../src/master-key.js'
 import { Store } from '../src/store.js'
 import { PASSPHRASE, fakeIO, tempDir } from './helpers.js'
 
@@ -60,7 +60,7 @@ describe('Linux with D-Bus but no working Secret Service', () => {
       const env = { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS, ARCA_PASSPHRASE: PASSPHRASE }
       const io = fakeIO({ cwd: store.root, env })
       expect(chooseBackend(store, io)).toBe('os') // the guess
-      const key = await loadMasterKey(store, io, { create: true })
+      const key = await new MasterKey(store, io).unlockOrCreate()
       expect(key).toHaveLength(32)
       expect(io.err()).toContain('no working Secret Service keyring')
       expect(io.err()).toContain('Using a passphrase instead')
@@ -68,7 +68,7 @@ describe('Linux with D-Bus but no working Secret Service', () => {
       expect(existsSync(join(store.root, 'master.key.enc'))).toBe(true)
 
       const again = fakeIO({ cwd: store.root, env })
-      expect(await loadMasterKey(store, again, { create: false })).toEqual(key)
+      expect(await new MasterKey(store, again).unlock()).toEqual(key)
       expect(again.err()).toBe('')
     } finally {
       if (saved === undefined) delete process.env.DBUS_SESSION_BUS_ADDRESS
