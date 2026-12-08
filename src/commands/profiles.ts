@@ -2,6 +2,7 @@ import { addProfileToConfig, invalidProfileName, isSensitive, normalizeProfile, 
 import { ArcaError, EXIT_USAGE } from '../errors.js'
 import { humanGate } from '../policy.js'
 import type { ResolvedVar, Session } from '../session.js'
+import { variableSources } from '../sources.js'
 import { pad, type Style } from '../style.js'
 import { plural } from '../util.js'
 import { arca } from '../hint.js'
@@ -51,12 +52,9 @@ function envOverrideNote(s: Session): void {
   if (s.profileSource === 'env') s.note(s.err('yellow', `⚠ ARCA_PROFILE=${s.io.env.ARCA_PROFILE} is set in this terminal and wins over \`arca use\` here.`))
 }
 
-/** Required secrets the profile has no value for (names only). */
+/** Required secrets the profile doesn't store (names only). */
 async function missingFor(s: Session, profile: string): Promise<string[]> {
-  const values = s.hasVault(profile) ? await s.resolve(profile) : new Map<string, ResolvedVar>()
-  return Object.entries(s.requireProject().config.vars)
-    .filter(([n, d]) => d.required && isSensitive(d) && !values.has(n))
-    .map(([n]) => n)
+  return (await variableSources(s, profile, { shell: s.io.env })).notStored
 }
 
 // ── profiles ─────────────────────────────────────────────────────────────
@@ -95,7 +93,7 @@ async function listProfiles(s: Session): Promise<number> {
   s.warnConfig()
   const list = []
   for (const profile of s.profiles) {
-    const values = s.hasVault(profile) ? await s.resolve(profile) : new Map<string, ResolvedVar>()
+    const values = await s.resolve(profile)
     const own = [...values.values()].filter((v) => v.profile === profile).length
     list.push({
       name: profile,
@@ -153,8 +151,8 @@ async function diffProfiles(s: Session, rawA: string | undefined, rawB: string |
   if (!rawA || !rawB) throw new ArcaError(`arca: usage: ${arca()} profiles diff <a> <b>`, EXIT_USAGE)
   const a = s.checkProfile(project, rawA, 'profiles diff')
   const b = s.checkProfile(project, rawB, 'profiles diff')
-  const va = s.hasVault(a) ? await s.resolve(a) : new Map<string, ResolvedVar>()
-  const vb = s.hasVault(b) ? await s.resolve(b) : new Map<string, ResolvedVar>()
+  const va = await s.resolve(a)
+  const vb = await s.resolve(b)
   const names = [...new Set([...Object.keys(project.config.vars).filter((n) => isSensitive(project.config.vars[n])), ...va.keys(), ...vb.keys()])]
   const describe = (values: Map<string, ResolvedVar>, profile: string, name: string): { text: string; color: Style; kind: string } => {
     const v = values.get(name)

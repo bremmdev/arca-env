@@ -8,6 +8,7 @@ import { secretReason } from '../leakguard.js'
 import { humanGate } from '../policy.js'
 import { MIN_NEEDLE_LENGTH } from '../redact.js'
 import type { Session } from '../session.js'
+import { variableSources } from '../sources.js'
 import type { VaultData } from '../store.js'
 import { plural, suggest } from '../util.js'
 import { arca, runScript } from '../hint.js'
@@ -202,10 +203,10 @@ export async function setupCommand(s: Session, opts: { all?: boolean }): Promise
   const project = s.requireProject()
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} setup${s.profileFlag()}` })
   const vault = await s.readVault()
-  const inherited = await s.resolve()
-  const todo = Object.entries(project.config.vars).filter(
-    ([name, d]) => isSensitive(d) && !inherited.has(name) && (opts.all || d.required),
-  )
+  // Setup gets secrets into arca, so a value from the shell or a .env file doesn't count.
+  const sources = await variableSources(s, s.profile, { shell: s.io.env })
+  const names = opts.all ? sources.vars.filter((v) => v.declared && v.sensitive && !v.sources.some((x) => x.kind === 'vault')).map((v) => v.name) : sources.notStored
+  const todo = names.map((name) => [name, project.config.vars[name]!] as const)
   if (todo.length === 0) {
     s.note(`${s.err('green', '✔')} All ${opts.all ? 'declared' : 'required'} secrets are set for ${s.forWhom()}.`)
     return 0

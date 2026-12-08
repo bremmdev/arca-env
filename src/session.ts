@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { DEFAULT_PROFILE, isSensitive, loadProject, normalizeProfile, profileChain, profileEnvFiles, type Project } from './config.js'
 import { buildContext, type Context } from './context.js'
-import { findEnvFiles, readEnvFile, type EnvFile } from './envfiles.js'
 import { ArcaError, EXIT_USAGE } from './errors.js'
 import type { IO } from './io.js'
 import { loadMasterKey, requireMasterKey } from './keychain.js'
@@ -278,47 +276,6 @@ export class Session {
       }
     }
     return out
-  }
-
-  /** Nearest directory with a package.json, from cwd up to the project root. */
-  packageRoot(): string | null {
-    let dir = resolve(this.io.cwd)
-    for (;;) {
-      if (existsSync(join(dir, 'package.json'))) return dir
-      const parent = dirname(dir)
-      if (parent === dir || (this.project && dir === this.project.root)) return null
-      dir = parent
-    }
-  }
-
-  /** Every .env* file the leak guard reads: project root, nearest package root, and every profile's envFiles. */
-  envFilesForGuard(): EnvFile[] {
-    const project = this.requireProject()
-    const dirs = [project.root]
-    const pkg = this.packageRoot()
-    if (pkg && pkg !== project.root) dirs.push(pkg)
-    const files = findEnvFiles(dirs)
-    const listed = new Set([...project.config.envFiles, ...Object.values(project.config.profiles).flatMap((p) => p.envFiles)])
-    for (const f of listed) {
-      const path = resolve(project.root, f)
-      if (files.some((x) => x.path === path)) continue
-      const file = readEnvFile(path, f)
-      if (file) files.push(file)
-    }
-    return files
-  }
-
-  /** The .env* files that can provide values for `profile`: all of them, minus other profiles' own envFiles. */
-  envFilesFor(profile = this.profile): EnvFile[] {
-    const project = this.requireProject()
-    const mine = new Set(this.envFiles(profile).map((f) => resolve(project.root, f)))
-    const others = new Set(
-      Object.values(project.config.profiles)
-        .flatMap((p) => p.envFiles)
-        .map((f) => resolve(project.root, f))
-        .filter((f) => !mine.has(f)),
-    )
-    return this.envFilesForGuard().filter((f) => !others.has(f.path))
   }
 }
 
