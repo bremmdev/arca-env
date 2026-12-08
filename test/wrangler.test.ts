@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { isBuildScript } from '../src/commands/init.js'
+import { isBuildScript } from '../src/init/scripts.js'
 import { member, parseJsonc } from '../src/jsonc.js'
 import { declareSecrets, findWranglerConfig, planSecrets } from '../src/wrangler.js'
 import { tempDir } from './helpers.js'

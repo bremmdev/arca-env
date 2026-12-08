@@ -14,6 +14,15 @@ const DB = 'postgres://app:mk-pass-333@localhost:5432/acme'
 const DB_ACC = 'postgres://app:mk-acc-444@db-acc.example.com:5432/acme'
 const asked = { ARCA_PASSPHRASE: undefined }
 
+function initProject(store?: string): Harness {
+  const h = harness(tempDir(), store)
+  writeJson(join(h.dir, 'package.json'), { name: 'acme', scripts: { dev: 'next dev' }, devDependencies: { next: '^16.0.0' } })
+  writeFileSync(join(h.dir, '.env.local'), `DATABASE_URL=${DB}\nAPI_KEY=${API_KEY}\n`)
+  writeFileSync(join(h.dir, '.env.acceptatie'), `DATABASE_URL=${DB_ACC}\nAPI_KEY=${API_KEY}\n`)
+  return h
+}
+const initAnswers = { text: ['acme'], multiselect: [['DATABASE_URL', 'API_KEY'], ['dev']], confirm: [true, true] }
+
 describe('a passphrase is asked once per command', () => {
   it('doctor', async () => {
     const h = harness()
@@ -25,15 +34,6 @@ describe('a passphrase is asked once per command', () => {
     expect(io.out()).toContain('1 secret stored')
     expect(io.out()).toContain('Agent policy')
   })
-
-  function initProject(store?: string): Harness {
-    const h = harness(tempDir(), store)
-    writeJson(join(h.dir, 'package.json'), { name: 'acme', scripts: { dev: 'next dev' }, devDependencies: { next: '^16.0.0' } })
-    writeFileSync(join(h.dir, '.env.local'), `DATABASE_URL=${DB}\nAPI_KEY=${API_KEY}\n`)
-    writeFileSync(join(h.dir, '.env.acceptatie'), `DATABASE_URL=${DB_ACC}\nAPI_KEY=${API_KEY}\n`)
-    return h
-  }
-  const initAnswers = { text: ['acme'], multiselect: [['DATABASE_URL', 'API_KEY'], ['dev']], confirm: [true, true] }
 
   it('init importing several profiles into an existing store', async () => {
     const h = initProject()
@@ -53,6 +53,20 @@ describe('a passphrase is asked once per command', () => {
     expect(code).toBe(0)
     expect(io.err()).toContain('Master key created in a passphrase-protected file')
     expect(io.err()).toContain('Imported 3 secrets into arca (default: 2, acceptatie: 1)')
+  })
+})
+
+describe("init with a master key it can't unlock", () => {
+  it('says why the import failed, and finishes the rest of the setup', async () => {
+    const h = initProject()
+    const { code, io } = await h.human(['init'], { env: { ARCA_PASSPHRASE: 'not the passphrase' }, answers: initAnswers })
+    expect(code).toBe(0)
+    expect(io.err()).toContain("Couldn't import the secret values: wrong passphrase.")
+    expect(io.err()).toContain('Fix that, then run:  npx arca import')
+    expect(io.err()).not.toContain('needs a human')
+    expect(io.err()).not.toContain('Imported')
+    expect(JSON.parse(readFileSync(join(h.dir, 'package.json'), 'utf8')).scripts.dev).toBe('arca run -- next dev')
+    expect(io.all()).not.toContain(API_KEY)
   })
 })
 

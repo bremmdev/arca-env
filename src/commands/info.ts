@@ -12,7 +12,7 @@ import type { AgentRunPolicy, VaultData } from '../store.js'
 import { pad, type Paint, type Style } from '../style.js'
 import { plural, shortDate } from '../util.js'
 import { arca, runScript } from '../hint.js'
-import { KNOWN_TOOLS, firstCommand } from './init.js'
+import { isWrapped, wrapCandidates } from '../init/scripts.js'
 
 // Commands agents may use: they print names, never values.
 
@@ -278,10 +278,8 @@ export async function doctorCommand(s: Session): Promise<number> {
   if (existsSync(pkgFile)) {
     s.print(p('bold', '\nScripts'))
     const scripts = (JSON.parse(readFileSync(pkgFile, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
-    const wrapped = Object.keys(scripts).filter((k) => /\barca\s+run\b/.test(scripts[k]!))
-    const unwrapped = Object.entries(scripts)
-      .filter(([k, v]) => k !== 'start' && !/\barca\s+run\b/.test(v) && KNOWN_TOOLS.has(firstCommand(v) ?? ''))
-      .map(([k]) => k)
+    const wrapped = Object.keys(scripts).filter((k) => isWrapped(scripts[k]!))
+    const unwrapped = wrapCandidates(scripts)
     if (wrapped.length) ok(`Wrapped with arca run: ${wrapped.join(', ')}`)
     else warn(`No scripts use \`arca run\` yet, so nothing gets secrets. Run \`${arca()} init\` to wrap them.`)
     if (unwrapped.length) info(`Not wrapped (no secrets): ${unwrapped.join(', ')}`)
