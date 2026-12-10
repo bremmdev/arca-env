@@ -71,7 +71,8 @@ describe.runIf(enabled)('real OS keychain', () => {
 
     const set = await a.human(['set', 'API_KEY'], { stdin: 'a-new-value-0000' })
     expect(set.code).not.toBe(0)
-    expect(set.io.err()).toContain('no master key found')
+    // A write would create the key, so it's refused for the reason a new key can't be made.
+    expect(set.io.err()).toContain('the master key is missing from your keychain, but encrypted vaults exist')
     // No new key was created over the old vaults.
     expect(await deleteOsKey(new Store(a.store), ioFor(a.store))).toBe(false)
 
