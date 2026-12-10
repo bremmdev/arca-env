@@ -1,10 +1,10 @@
 {
   "id": "arc_fixturetanstack",
   "name": "arca-fixture-tanstack-start",
-  "defaultProfile": "ontwikkel",
+  "defaultProfile": "dev",
   "profiles": {
-    "ontwikkel": {},
-    "acceptatie": { "extends": "ontwikkel", "envFiles": [".env.acceptatie"] }
+    "dev": {},
+    "staging": { "extends": "dev", "envFiles": [".env.staging"] }
   },
   "vars": {
     "DATABASE_URL": { "required": true },

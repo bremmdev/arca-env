@@ -68,10 +68,10 @@ Modules (one npm package, internal boundaries):
   master.key.enc         # ONLY in passphrase mode (master key wrapped by scrypt(passphrase))
   projects/
     arc_7k2m.../                 # one directory per project
-      ontwikkel.vault            # encrypted vault, one per profile (see 07); "default.vault"
+      dev.vault            # encrypted vault, one per profile (see 07); "default.vault"
                                  # when arca.json declares no profiles
-      ontwikkel.vault.bak        # previous version (one-deep backup on each write)
-      acceptatie.vault
+      dev.vault.bak        # previous version (one-deep backup on each write)
+      staging.vault
       policy.vault               # encrypted, human-only project policy (agent run policy)
       state.json                 # non-secret: active profile set with `arca use`
       .lock                      # held while writing (taken over when older than 10 s)
@@ -102,7 +102,7 @@ Store root per platform, overridable with `ARCA_HOME`:
   "format": "arca-vault",
   "v": 1,
   "projectId": "arc_7k2m...",
-  "profile": "ontwikkel",
+  "profile": "dev",
   "kdf": "hkdf-sha256",
   "alg": "aes-256-gcm",
   "iv": "<12 bytes b64>",
@@ -274,7 +274,7 @@ Confirmed 2026-10-21: **secrets in arca, non-sensitive config in `.env` files** 
 
 - Frameworks (Next.js, the Vite family, Astro, Nuxt, SvelteKit) keep loading their own `.env*` files exactly as before, mode logic included (`.env.development`, `.env.production`, `.local` variants). arca doesn't touch that.
 - All of them let already-set process env win over their files. So a secret injected by arca automatically beats a same-named `.env` entry, with no coordination needed.
-- Some tools never load `.env` themselves (plain `node`, `tsx`, ad-hoc scripts). For those, `arca.json` can opt in with `"envFiles": [".env", ".env.local"]`. arca parses those files (with the same rules as dotenv and `util.parseEnv`) and injects them **below secrets and the shell env** (rank 3 in the table below). The default is `[]`, so arca never duplicates a framework's own loading. Profiles can add their own config files (`profiles.acceptatie.envFiles: [".env.acceptatie"]`, see [07](07-profiles.md)).
+- Some tools never load `.env` themselves (plain `node`, `tsx`, ad-hoc scripts). For those, `arca.json` can opt in with `"envFiles": [".env", ".env.local"]`. arca parses those files (with the same rules as dotenv and `util.parseEnv`) and injects them **below secrets and the shell env** (rank 3 in the table below). The default is `[]`, so arca never duplicates a framework's own loading. Profiles can add their own config files (`profiles.staging.envFiles: [".env.staging"]`, see [07](07-profiles.md)).
 - ⚠️ **Pitfall:** don't list mode-specific files (`.env.development`) in `envFiles` when a wrapped script also runs builds. Process env beats the framework's files, so dev values would override `.env.production` in `next build`. `arca doctor` warns about this combination.
 
 **Precedence (confirmed)**
@@ -283,7 +283,7 @@ Confirmed 2026-10-21: **secrets in arca, non-sensitive config in `.env` files** 
 |---|---|---|
 | 1 (wins) | arca vault: the selected profile, then its `extends` chain | Override notice when an inherited value differs (names only) |
 | 2 | Inherited process env (shell, CI, parent process) | |
-| 3 | `envFiles` loaded by arca: top-level, then the profile's chain (later wins) | Injected as process env, so these beat the framework's own files. That's how `.env.acceptatie` config overrides `.env` when `acceptatie` is the active profile. |
+| 3 | `envFiles` loaded by arca: top-level, then the profile's chain (later wins) | Injected as process env, so these beat the framework's own files. That's how `.env.staging` config overrides `.env` when `staging` is the active profile. |
 | 4 | `.env` files the framework loads itself | A framework's precedence among its own files is unchanged |
 
 **Leak guard**
@@ -312,9 +312,9 @@ Agents may read `.env` files: by design they hold nothing sensitive. Values that
 
 - **Always on.** The redactor runs for every `arca run` that injects secrets (and every `register` load, §10). Nothing can disable it. The console guard uses the same redactor inside the child, for the active profile's secrets only: it reads values from the child's own env, and putting other profiles' values there would hand them to the app.
 - **Console guard details** (`src/guard.ts`). The wrapper around each console method is compiled with `vm.compileFunction` under the script URL `node:arca/console-guard`. VS Code's debugger treats `node:` scripts like Node's own internals (its default `skipFiles`), so a log in the Debug Console links to the caller's line, not to arca's file, and "step into" skips it. Checked 2026-11-10: before, every Debug Console line linked to `guard-….mjs:44`. Jest prints no location for the log at all now (before: arca's file). The guard also masks writes to files named `error-context.md`: Playwright writes that file from the raw test error into `test-results/`, for AI agents ("Context for AI" in its VS Code extension). Other files are written unchanged.
-- **Needles:** every **vault** value of **every profile** of the project (not only the active one) where `sensitive !== false` and `length >= 6`. An acceptatie value that turns up in an ontwikkel run is still masked. Values from `.env` files are not needles. Shorter values (`true`, `3000`, `dev`) would mangle output, so they're skipped. `arca set` and `arca doctor` warn when a *sensitive* value is that short, since it won't be masked.
+- **Needles:** every **vault** value of **every profile** of the project (not only the active one) where `sensitive !== false` and `length >= 6`. A staging value that turns up in a dev run is still masked. Values from `.env` files are not needles. Shorter values (`true`, `3000`, `dev`) would mangle output, so they're skipped. `arca set` and `arca doctor` warn when a *sensitive* value is that short, since it won't be masked.
 - **Variants per value:** raw, `encodeURIComponent`, JSON-string-escaped, base64 and base64url of the full value. If the value parses as a URL with credentials (`postgres://user:pass@host/db`), the password and the `user:pass` pair are added as separate needles, because DB drivers often print one without the other.
-- **Replacement:** `[arca:NAME]`. Partial matches become `[arca:NAME#password]` (the URL password) or `[arca:NAME#credentials]` (the `user:pass` pair). Matches from a profile other than the active one become `[arca:NAME@acceptatie]`. Unlike a bare `[REDACTED]`, this tells the agent (and you) *which* variable leaked, so debugging still works ("the app logs DATABASE_URL on startup").
+- **Replacement:** `[arca:NAME]`. Partial matches become `[arca:NAME#password]` (the URL password) or `[arca:NAME#credentials]` (the `user:pass` pair). Matches from a profile other than the active one become `[arca:NAME@staging]`. Unlike a bare `[REDACTED]`, this tells the agent (and you) *which* variable leaked, so debugging still works ("the app logs DATABASE_URL on startup").
 - **Streaming correctness:**
   - Decode with `StringDecoder('utf8')`, so multi-byte characters aren't split.
   - Use a multi-needle matcher (built: needles grouped by first character, longest first, deduplicated with full-value replacements winning over partial ones). After matching a chunk, **hold back only the longest suffix that is a proper prefix of some needle**. Emit everything else immediately, so normal output has no added latency.

@@ -50,9 +50,9 @@ The usual starting point: a `.env.local` (or `.env`) that mixes secrets (`DATABA
    npx arca init
    ```
 
-   It asks for the project name, then which variables are secrets. The ones that look like secrets are preselected; public names such as `NEXT_PUBLIC_*` aren't. Secrets move into arca, everything else stays in your `.env` files as config, and both are declared in `arca.json` (names only). Each `.env.<name>` file, such as `.env.staging`, is offered as a [profile](#profiles). Then it asks which scripts to wrap with `arca run`. `start` stays unwrapped for production, and you're offered a `start:local` that runs the production build with your secrets. In a Cloudflare project with a Wrangler config, it then offers to declare the secrets in it (see [Framework notes](#framework-notes)). Finally it offers a short "Secrets (arca)" section for `AGENTS.md`, and deny rules for the agent tools the project uses, so they don't try `arca reveal`, `export`, `set` or `import`: Claude Code (`.claude/settings.json`, when there's a `.claude` folder or `CLAUDE.md`) and Codex (`.codex/rules/arca.rules`, when there's a `.codex` folder). arca refuses those commands for agents anyway; the rules make the agent ask you straight away. The secret values are copied into arca, and your `.env` files aren't changed. The first copy creates the master key: in your OS keychain, or [behind a passphrase](#where-things-are-kept) on WSL and headless Linux.
+   It asks for the project name, then which variables are secrets. The ones that look like secrets are preselected; public names such as `NEXT_PUBLIC_*` aren't. Secrets move into arca, everything else stays in your `.env` files as config, and both are declared in `arca.json` (names only). Each `.env.<name>` file, such as `.env.staging`, is offered as a [profile](#profiles). Then it asks which scripts to wrap with `arca run`. `start` stays unwrapped for production, and you're offered a `start:local` that runs the production build with your secrets. In a Cloudflare project with a Wrangler config, it then offers to declare the secrets in it (see [Framework notes](#framework-notes)). Finally it offers a short "Secrets (arca)" section for AI agents: in a new `AGENTS.md`, or, if the project already has an `AGENTS.md` or `CLAUDE.md`, added to each of those. It also offers deny rules for the agent tools the project uses, so they don't try `arca reveal`, `export`, `set` or `import`: Claude Code (`.claude/settings.json`, when there's a `.claude` folder or `CLAUDE.md`, and the rules also block reading arca's store) and Codex (`.codex/rules/arca.rules`, when there's a `.codex` folder). When an agent runs `init` itself, its own rules are offered too. arca refuses those commands for agents anyway; the rules make the agent ask you straight away. The secret values are copied into arca, and your `.env` files aren't changed. The first copy creates the master key: in your OS keychain, or [behind a passphrase](#where-things-are-kept) on WSL and headless Linux.
 
-2. **Check it works:** `npm run dev` starts with an `arca ▸ … output masked` line and your app behaves as before. `npx arca list` shows where each variable now comes from, and `npx arca doctor` checks the whole setup. Until the next step, the leak guard warns that the secrets are still in your `.env` files. That's expected.
+2. **Check it works:** `npm run dev` starts your app as before, now with the secrets from arca. On the default profile arca adds no line of its own; its output is masked all the same. `npx arca list` shows where each variable now comes from, and `npx arca doctor` checks the whole setup. Until the next step, the leak guard warns that the secrets are still in your `.env` files. That's expected.
 
 3. **Remove the plaintext copies:**
 
@@ -62,7 +62,7 @@ The usual starting point: a `.env.local` (or `.env`) that mixes secrets (`DATABA
 
    This removes only the entries that were imported. Config lines and comments stay, and a file is deleted only if nothing else was in it.
 
-4. **Commit** `arca.json`, `package.json`, `AGENTS.md`, the Wrangler config, and the agent rule files if init changed them. None of them holds a value. Keep your `.env` files out of git as before.
+4. **Commit** `arca.json`, `package.json`, `AGENTS.md` or `CLAUDE.md`, the Wrangler config, and the agent rule files if init changed them. None of them holds a value. Keep your `.env` files out of git as before.
 
 5. **Teammates** pull, run `npm install` and `npm run dev`. arca names the missing variables, and `npx arca setup` asks for each one. For variables with `"generate"` in `arca.json`, it offers a random value instead.
 
@@ -113,23 +113,28 @@ arca is installed per project, so in a terminal you run it through your package 
 
 Install arca before you run `npx arca`. Without a local install, `npx arca` fetches `arca` from npm, which is an unrelated package. The package name, `npx @bremmdev/arca-env <command>`, always gets the right one.
 
-| Command                                                                         | What it does                                                                                  | AI agents                              |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `arca run [--only A,B] -- <cmd>`                                                | Run with secrets injected, output masked                                                      | ✅ only through `package.json` scripts |
-| `arca list`                                                                     | Every variable and where it comes from (arca, `.env`, missing). Names only.                   | ✅                                     |
-| `arca check [--strict]`                                                         | Exit 1 when required variables are missing. `--strict` also fails on secrets in `.env` files. | ✅                                     |
-| `arca doctor`                                                                   | Keychain, project, scripts and leak-guard diagnosis                                           | ✅                                     |
-| `arca set NAME [--generate]`                                                    | Store a value: hidden prompt, `… \| arca set NAME`, or a random value                         | ❌ person only                         |
-| `arca setup [--all]`                                                            | Prompt for every missing required variable                                                    | ❌ person only                         |
-| `arca unset NAME` / `arca restore NAME`                                         | Remove a value / undo the last change                                                         | ❌ person only                         |
-| `arca reveal NAME` / `arca export`                                              | Show one value / print all (`--format dotenv\|json\|shell`, `--output file`)                  | ❌ person only                         |
-| `arca import [files] [--only A,B] [--delete]`                                   | Move secrets from `.env` files into arca                                                      | ❌ person only                         |
-| `arca init [--yes] [--new-id] [--no-import]`                                    | Set up a project (`--no-import`: write `arca.json` and scripts, store no values yet)          | ✅ without the import                  |
-| `arca use [profile]` / `arca use --reset`                                       | Show or switch the active profile                                                             | ✅ (only when you ask)                 |
-| `arca profiles` / `profiles add <name> [--extends p]` / `profiles diff <a> <b>` | List, add and compare profiles. Names only.                                                   | ✅                                     |
-| `arca profiles copy <from> <to> [--only A,B]` / `profiles rm <name>`            | Copy values between profiles / remove a profile and its values                                | ❌ person only                         |
-| `arca policy set agent-run deny`                                                | Stop agents from getting secrets at all in this project                                       | ❌ person only                         |
-| `arca projects [rm <id>]`                                                       | Projects with secrets on this machine                                                         | list ✅                                |
+| Command                                                                         | What it does                                                                                          | AI agents                             |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `arca`                                                                          | Project, active profile, stored and missing secrets, agent policy. Names only.                        | ✅                                     |
+| `arca run [--only A,B] [--no-override] [--passthrough] -- <cmd>`                | Run with secrets injected, output masked                                                              | ✅ only through `package.json` scripts |
+| `arca list`                                                                     | Every variable and where it comes from (arca, `.env`, missing). Names only.                           | ✅                                     |
+| `arca check [--strict] [--all-profiles]`                                        | Exit 1 when required variables are missing. `--strict` also fails on secrets in `.env` files.         | ✅                                     |
+| `arca doctor`                                                                   | Keychain, project, scripts and leak-guard diagnosis                                                   | ✅                                     |
+| `arca set NAME [--generate[=bytes]]`                                            | Store a value: hidden prompt, `… \| arca set NAME`, or a random value                                 | ❌ person only                         |
+| `arca setup [--all]`                                                            | Prompt for every missing required variable (`--all`: every declared secret not stored yet)            | ❌ person only                         |
+| `arca unset NAME` / `arca restore NAME`                                         | Remove a value / undo the last change                                                                 | ❌ person only                         |
+| `arca reveal NAME` / `arca export`                                              | Show one value / print all (`--format dotenv\|json\|shell`, `--output file`)                          | ❌ person only                         |
+| `arca import [files] [--only A,B] [--include-public] [--delete]`                | Move secrets from `.env` files into arca (`--include-public`: also names that don't look secret)      | ❌ person only                         |
+| `arca init [--yes] [--new-id] [--no-import]`                                    | Set up a project (`--no-import`: write `arca.json` and scripts, store no values yet)                  | ✅ without the import                  |
+| `arca use [profile]` / `arca use --reset`                                       | Show or switch the active profile                                                                     | ✅ (only when you ask)                 |
+| `arca profiles` / `profiles add <name> [--extends p]` / `profiles diff <a> <b>` | List, add and compare profiles. Names only.                                                           | ✅                                     |
+| `arca profiles copy <from> <to> [--only A,B]` / `profiles rm <name>`            | Copy values between profiles / remove a profile and its values                                        | ❌ person only                         |
+| `arca policy` / `arca policy set agent-run deny\|scripts`                       | Show the agent policy / stop agents from getting secrets at all in this project (`scripts` undoes it) | show ✅, set ❌ person only             |
+| `arca projects [rm <id>]`                                                       | Projects with secrets on this machine                                                                 | list ✅                                |
+
+`arca run` options: `--only A,B` injects only those stored values, `--no-override` lets values from your shell win over arca for one run, and `--passthrough` makes a run without a store behave as in CI ([CI and deploys](#ci-and-deploys)). Every command that reads or changes values also takes `--profile <name>` / `-p` ([Profiles](#profiles)).
+
+Global options: `--project-dir <path>` points arca at another project, `--quiet` (`-q`) drops the profile line, leak-guard and `arca.json` warnings, and `--json` gives machine-readable output from `list`, `check`, `use` and `profiles`.
 
 ## `arca.json`
 
@@ -157,6 +162,7 @@ Install arca before you run `npx arca`. Without a local install, `npx arca` fetc
 - `sensitive` defaults to `true`: the value comes from arca and is masked. `false` marks config that lives in `.env`.
 - The `id` ties clones and git worktrees of the repo to the same secrets.
 - `envFiles` (opt-in) lists `.env` files that arca loads itself, for tools that don't (plain `node`, `tsx`). Leave it empty for frameworks that load their own.
+- `generate` lets `arca setup` offer a random value, and sets what `arca set NAME --generate` makes: `bytes` (default 32) and `encoding` (`base64url`, the default, `base64` or `hex`).
 - `leakGuard.ignore` silences the leak guard for specific names.
 
 ## Profiles
@@ -234,6 +240,8 @@ For a detected agent, `arca run` checks that it was started by a `package.json` 
 ## CI and deploys
 
 There's no store in CI, on Vercel or in Docker, so `arca run` just runs the command with the platform's variables, after checking that the required ones exist. `start` scripts stay unwrapped, so production images don't need arca.
+
+arca recognises CI from the usual variables (`CI`, `GITHUB_ACTIONS`, `VERCEL`, `NETLIFY` and others). A Docker build sets none of them, so there a run without a store only stops when a required secret is missing, and prints that it runs without stored secrets. To get the CI behaviour (every required variable checked, no notice), set `CI=1` in the build or use `arca run --passthrough -- …`. On a machine with a store, `--passthrough` changes nothing.
 
 ## Supported platforms
 

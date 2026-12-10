@@ -11,14 +11,14 @@ import { PASSPHRASE, fakeIO, harness, memoryStorage, tempDir, writeJson, type Ha
 
 const API_KEY = 'sk_test_masterkey_4f2a9c1e'
 const DB = 'postgres://app:mk-pass-333@localhost:5432/acme'
-const DB_ACC = 'postgres://app:mk-acc-444@db-acc.example.com:5432/acme'
+const DB_STAGING = 'postgres://app:mk-staging-444@db-staging.example.com:5432/acme'
 const asked = { ARCA_PASSPHRASE: undefined }
 
 function initProject(store?: string): Harness {
   const h = harness(tempDir(), store)
   writeJson(join(h.dir, 'package.json'), { name: 'acme', scripts: { dev: 'next dev' }, devDependencies: { next: '^16.0.0' } })
   writeFileSync(join(h.dir, '.env.local'), `DATABASE_URL=${DB}\nAPI_KEY=${API_KEY}\n`)
-  writeFileSync(join(h.dir, '.env.acceptatie'), `DATABASE_URL=${DB_ACC}\nAPI_KEY=${API_KEY}\n`)
+  writeFileSync(join(h.dir, '.env.staging'), `DATABASE_URL=${DB_STAGING}\nAPI_KEY=${API_KEY}\n`)
   return h
 }
 const initAnswers = { text: ['acme'], multiselect: [['DATABASE_URL', 'API_KEY'], ['dev']], confirm: [true, true] }
@@ -40,7 +40,7 @@ describe('a passphrase is asked once per command', () => {
     const { code, io } = await h.human(['init'], { env: asked, answers: { ...initAnswers, password: [PASSPHRASE] } })
     expect(io.all()).not.toContain('unexpected password prompt')
     expect(code).toBe(0)
-    expect(io.err()).toContain('Imported 3 secrets into arca (default: 2, acceptatie: 1)')
+    expect(io.err()).toContain('Imported 3 secrets into arca (default: 2, staging: 1)')
     expect(io.err()).not.toContain('Master key created')
   })
 
@@ -52,7 +52,7 @@ describe('a passphrase is asked once per command', () => {
     expect(io.all()).not.toContain('unexpected password prompt')
     expect(code).toBe(0)
     expect(io.err()).toContain('Master key created in a passphrase-protected file')
-    expect(io.err()).toContain('Imported 3 secrets into arca (default: 2, acceptatie: 1)')
+    expect(io.err()).toContain('Imported 3 secrets into arca (default: 2, staging: 1)')
   })
 })
 

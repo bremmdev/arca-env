@@ -26,7 +26,7 @@
     },
     "profiles": {
       "type": "object",
-      "description": "Sets of values for the same variables (e.g. ontwikkel and acceptatie). Every profile shares `vars` and has its own values in arca. Switch with `arca use <profile>`. Names are case-insensitive.",
+      "description": "Sets of values for the same variables (e.g. dev and staging). Every profile shares `vars` and has its own values in arca. Switch with `arca use <profile>`. Names are case-insensitive.",
       "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$", "not": { "const": "policy" } },
       "additionalProperties": {
         "type": "object",
@@ -35,7 +35,7 @@
           "envFiles": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Non-sensitive config files arca loads for this profile, after the top-level envFiles and those of the profile it extends. Use names frameworks don't load themselves, like .env.acceptatie."
+            "description": "Non-sensitive config files arca loads for this profile, after the top-level envFiles and those of the profile it extends. Use names frameworks don't load themselves, like .env.staging."
           }
         },
         "additionalProperties": false

@@ -8,7 +8,7 @@ import { PASSPHRASE, cleanEnv, fakeIO, harness, tempDir, writeJson, type Harness
 
 const KEY = 'sk_test_register_4f8a2c9e'
 const DB_DEV = 'postgres://app:dev-pass-111@localhost:5432/acme'
-const DB_ACC = 'postgres://app:acc-pass-222@db-acc.example.com:5432/acme'
+const DB_STAGING = 'postgres://app:staging-pass-222@db-staging.example.com:5432/acme'
 const ID = 'arc_register22222222'
 
 async function project(): Promise<Harness> {
@@ -17,14 +17,14 @@ async function project(): Promise<Harness> {
     id: ID,
     name: 'acme-web',
     defaultProfile: 'dev',
-    profiles: { dev: {}, acc: { extends: 'dev' } },
+    profiles: { dev: {}, staging: { extends: 'dev' } },
     envFiles: ['.env.arca'],
     vars: { API_KEY: { required: true }, DATABASE_URL: { required: true }, PORT: { sensitive: false } },
   })
   writeFileSync(join(h.dir, '.env.arca'), 'PORT=3000\n')
   expect((await h.human(['set', 'API_KEY'], { stdin: `${KEY}\n` })).code).toBe(0)
   expect((await h.human(['set', 'DATABASE_URL'], { stdin: `${DB_DEV}\n` })).code).toBe(0)
-  expect((await h.human(['set', 'DATABASE_URL', '-p', 'acc'], { stdin: `${DB_ACC}\n` })).code).toBe(0)
+  expect((await h.human(['set', 'DATABASE_URL', '-p', 'staging'], { stdin: `${DB_STAGING}\n` })).code).toBe(0)
   return h
 }
 
@@ -49,17 +49,17 @@ describe('register: loading', () => {
     expect(io.env).toMatchObject({ ARCA_ACTIVE: ID, ARCA_PROFILE: 'dev', ARCA_PROJECT: 'acme-web', ARCA_MASK: 'API_KEY,DATABASE_URL' })
     expect(io.env.ARCA_PASSPHRASE).toBeUndefined()
     if (r.kind !== 'loaded') return
-    expect(r.secrets.map((s) => s.name).sort()).toEqual(['API_KEY', 'DATABASE_URL', 'DATABASE_URL@acc'])
+    expect(r.secrets.map((s) => s.name).sort()).toEqual(['API_KEY', 'DATABASE_URL', 'DATABASE_URL@staging'])
     expect(io.all()).not.toContain(KEY)
   })
 
   it('picks the profile like `arca run`, with the banner', async () => {
     const h = await project()
-    const io = proc(h, { ARCA_PROFILE: 'acc' })
+    const io = proc(h, { ARCA_PROFILE: 'staging' })
     expect((await loadSecrets(io)).kind).toBe('loaded')
-    expect(io.env.DATABASE_URL).toBe(DB_ACC)
+    expect(io.env.DATABASE_URL).toBe(DB_STAGING)
     expect(io.env.API_KEY).toBe(KEY) // inherited through extends
-    expect(io.err()).toContain('arca ▸ profile acc (via ARCA_PROFILE)')
+    expect(io.err()).toContain('arca ▸ profile staging (via ARCA_PROFILE)')
   })
 
   it('vault wins over the inherited env, with a notice; envFiles never do', async () => {

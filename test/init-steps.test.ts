@@ -135,7 +135,7 @@ describe('moving the .env files', () => {
   const env = {
     'package.json': { name: 'app' },
     '.env.local': `STRIPE_SECRET_KEY=${STRIPE}\nAPP_TITLE=Hello\n`,
-    '.env.acceptatie': 'STRIPE_SECRET_KEY=sk_live_acc_9d8c7b6a5f4e\nAPP_TITLE=Acc\n',
+    '.env.qa': 'STRIPE_SECRET_KEY=sk_live_qa_9d8c7b6a5f4e\nAPP_TITLE=QA\n',
     '.env.staging': `STRIPE_SECRET_KEY=${STRIPE}\n`,
     '.env.production': 'APP_TITLE=Prod\n',
   }
@@ -154,13 +154,13 @@ describe('moving the .env files', () => {
     const p = folder(env)
     const m = new EnvMigration(p)
     await carryOut(m.sort(), defaults, () => {})
-    const [acceptatie, staging, ...rest] = m.profileFiles()
+    const [qa, staging, ...rest] = m.profileFiles()
     expect(rest).toEqual([])
-    expect(acceptatie!.ask!.message).toBe('Create profile acceptatie from .env.acceptatie (1 secret, 1 config line stays in the file)?')
+    expect(qa!.ask!.message).toBe('Create profile qa from .env.qa (1 secret, 1 config line stays in the file)?')
     expect(staging!.ask!.message).toBe('Create profile staging from .env.staging (extends default, 0 secrets of its own)?')
-    await carryOut(acceptatie!, defaults, () => {})
+    await carryOut(qa!, defaults, () => {})
     await carryOut(staging!, declined, () => {})
-    expect(p.config().profiles).toMatchObject({ default: {}, acceptatie: { envFiles: ['.env.acceptatie'] } })
+    expect(p.config().profiles).toMatchObject({ default: {}, qa: { envFiles: ['.env.qa'] } })
     expect(p.config().profiles.staging).toBeUndefined()
     expect(m.leftAlone().map((n) => n.text)).toEqual([
       'Left alone: .env.production (framework mode files, your framework loads them itself)',

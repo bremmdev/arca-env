@@ -283,9 +283,9 @@ describe('teammates, CI and edge cases', () => {
     // Hints use the project's package manager: `npx arca` fails under yarn Plug'n'Play.
     writeJson(join(h.dir, 'package.json'), { packageManager: 'yarn@4.18.1' })
     expect((await h.human(['lst'])).io.err()).toContain('Did you mean `yarn arca list`? Run `yarn arca help`.')
-    const p = await h.human(['run', '--profile', 'acc', '--', 'node', 'print.js'])
+    const p = await h.human(['run', '--profile', 'staging', '--', 'node', 'print.js'])
     expect(p.code).toBe(2)
-    expect(p.io.err()).toContain('profile "acc" (from --profile) isn\'t declared in arca.json. acme-web has one profile (default)')
+    expect(p.io.err()).toContain('profile "staging" (from --profile) isn\'t declared in arca.json. acme-web has one profile (default)')
   })
 
   it('an agent-run init scaffolds config but leaves the values to a human', async () => {

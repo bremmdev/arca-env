@@ -21,7 +21,7 @@ Where the master key is kept: the OS keychain, or a file wrapped with a passphra
 _Avoid_: backend in user-facing text
 
 **Profile**:
-A named set of values for the same declared variables, such as `ontwikkel` or `acceptatie`. A profile can extend another and inherit its values.
+A named set of values for the same declared variables, such as `dev` or `staging`. A profile can extend another and inherit its values.
 _Avoid_: environment, stage (both get confused with `NODE_ENV`)
 
 **Active profile**:

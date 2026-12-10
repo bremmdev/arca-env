@@ -76,7 +76,7 @@ export class EnvMigration {
   }
 
   /**
-   * `.env.acceptatie` → profile `acceptatie`, one question per file. Secrets go into the
+   * `.env.staging` → profile `staging`, one question per file. Secrets go into the
    * profile's vault and config lines stay in the file, which the profile lists in `envFiles`.
    * When the file shares most secrets with the default set (or leaves some out), the profile
    * extends the default and stores only what differs.

@@ -250,12 +250,12 @@ describe('arca.json', () => {
   const parse = (o: Record<string, unknown>) => parseProject(JSON.stringify({ id: 'arc_aaaaaaaaaaaaaaaa', ...o }), 'x/arca.json')
 
   it('reads profiles: lowercase names, extends, envFiles, the default', () => {
-    const p = parse({ defaultProfile: 'Ontwikkel', profiles: { ONTWIKKEL: {}, Acceptatie: { extends: 'ontwikkel', envFiles: ['.env.acceptatie'] }, test: { extends: 'acceptatie' } }, envFiles: ['.env.shared'] })
-    expect(p.config.defaultProfile).toBe('ontwikkel')
-    expect(Object.keys(p.config.profiles)).toEqual(['ontwikkel', 'acceptatie', 'test'])
-    expect(profileChain(p.config, 'test')).toEqual(['test', 'acceptatie', 'ontwikkel'])
-    expect(profileEnvFiles(p.config, 'test')).toEqual(['.env.shared', '.env.acceptatie'])
-    expect(profileEnvFiles(p.config, 'ontwikkel')).toEqual(['.env.shared'])
+    const p = parse({ defaultProfile: 'Dev', profiles: { DEV: {}, Staging: { extends: 'dev', envFiles: ['.env.staging'] }, test: { extends: 'staging' } }, envFiles: ['.env.shared'] })
+    expect(p.config.defaultProfile).toBe('dev')
+    expect(Object.keys(p.config.profiles)).toEqual(['dev', 'staging', 'test'])
+    expect(profileChain(p.config, 'test')).toEqual(['test', 'staging', 'dev'])
+    expect(profileEnvFiles(p.config, 'test')).toEqual(['.env.shared', '.env.staging'])
+    expect(profileEnvFiles(p.config, 'dev')).toEqual(['.env.shared'])
     // Without defaultProfile: "default" if declared, otherwise the first profile.
     expect(parse({ profiles: { a: {}, default: {} } }).config.defaultProfile).toBe('default')
     expect(parse({ profiles: { a: {}, b: {} } }).config.defaultProfile).toBe('a')

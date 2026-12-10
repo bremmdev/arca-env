@@ -347,8 +347,8 @@ arca keeps exactly **one** item in the credential store: a random 32-byte **mast
 
 ```
 OS credential store                      store folder (outside every repo)
-└── master key (32 bytes, base64)  ──►   projects/<id>/ontwikkel.vault   (AES-256-GCM)
-                                         projects/<id>/acceptatie.vault
+└── master key (32 bytes, base64)  ──►   projects/<id>/dev.vault   (AES-256-GCM)
+                                         projects/<id>/staging.vault
                                          …
 ```
 

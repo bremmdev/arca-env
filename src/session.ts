@@ -142,7 +142,7 @@ export class Session {
     return this.profiles.length > 1
   }
 
-  /** "acme-web", or "acme-web (profile acceptatie)" once a project has several profiles. */
+  /** "acme-web", or "acme-web (profile staging)" once a project has several profiles. */
   forWhom(profile = this.profile): string {
     const name = this.requireProject().config.name
     return this.multiProfile ? `${name} (profile ${profile})` : name

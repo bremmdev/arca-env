@@ -6,7 +6,7 @@ That's what makes **mixed mode** (confirmed: secrets in arca, config in `.env`) 
 
 For tools that *don't* load `.env` files themselves (plain `node`, `tsx` scripts, some CLIs), either list the files in `arca.json` `envFiles`, so arca loads them below secrets and the shell env, or use the tool's own flag (`node --env-file=.env`).
 
-**Profiles** ([07](07-profiles.md)) work the same way in every framework. With `acceptatie` active (`arca use acceptatie`), every wrapped tool gets the acceptatie secrets, plus `.env.acceptatie` config if that profile lists it in `envFiles`, as process env, so both win over the framework's own `.env` files. Name profile config files with names frameworks don't treat as modes (`.env.acceptatie`, not `.env.development` or `.env.test`), so they're never loaded twice.
+**Profiles** ([07](07-profiles.md)) work the same way in every framework. With `staging` active (`arca use staging`), every wrapped tool gets the staging secrets, plus `.env.staging` config if that profile lists it in `envFiles`, as process env, so both win over the framework's own `.env` files. Name profile config files with names frameworks don't treat as modes (`.env.staging`, not `.env.development` or `.env.test`), so they're never loaded twice.
 
 Status legend: ✅ works by design · ⚠️ works, with a pitfall · 🔬 needs a spike to confirm · ❌ needs a workaround
 
@@ -63,7 +63,7 @@ Status legend: ✅ works by design · ⚠️ works, with a pitfall · 🔬 needs
 }
 ```
 
-Scripts without `--profile` follow the active profile, so `arca use acceptatie` switches `dev`, `build`, `db:migrate` and `db:studio` at once. There's no need for `dev:acc`-style copies.
+Scripts without `--profile` follow the active profile, so `arca use staging` switches `dev`, `build`, `db:migrate` and `db:studio` at once. There's no need for `dev:staging`-style copies.
 
 ## Spike checklist for framework compatibility (part of Phase 0)
 

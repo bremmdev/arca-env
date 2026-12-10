@@ -52,9 +52,9 @@ describe.runIf(process.platform === 'linux')('file permissions (Linux)', () => {
       ['set', 'A_KEY'], // master.key.enc, config.json, the vault
       ['set', 'A_KEY'], // the vault again, plus .bak
       ['restore', 'A_KEY'],
-      ['profiles', 'add', 'acc'],
-      ['set', 'A_KEY', '--profile', 'acc'],
-      ['use', 'acc'], // state.json
+      ['profiles', 'add', 'staging'],
+      ['set', 'A_KEY', '--profile', 'staging'],
+      ['use', 'staging'], // state.json
       ['policy', 'set', 'agent-run', 'deny'], // policy.vault
     ]) {
       const { code, io } = await h.human(args, { env, stdin: args[0] === 'set' ? `value-${Math.random()}` : undefined })
@@ -63,7 +63,7 @@ describe.runIf(process.platform === 'linux')('file permissions (Linux)', () => {
 
     const all = modes(store)
     expect(all.map((e) => e.path.slice(store.length + 1).replaceAll('\\', '/')).sort()).toEqual(
-      expect.arrayContaining(['config.json', 'master.key.enc', 'projects/arc_permtest/default.vault', 'projects/arc_permtest/default.vault.bak', 'projects/arc_permtest/acc.vault', 'projects/arc_permtest/state.json', 'projects/arc_permtest/policy.vault']),
+      expect.arrayContaining(['config.json', 'master.key.enc', 'projects/arc_permtest/default.vault', 'projects/arc_permtest/default.vault.bak', 'projects/arc_permtest/staging.vault', 'projects/arc_permtest/state.json', 'projects/arc_permtest/policy.vault']),
     )
     expect(statSync(store).mode & 0o777).toBe(0o700)
     const open = all.filter((e) => (e.mode & 0o077) !== 0).map((e) => `${e.path} ${e.mode.toString(8)}`)

@@ -198,7 +198,7 @@ function parseProfiles(
     if (bad) fail(`defaultProfile: ${bad}`)
   }
   const raw = o.profiles ?? {}
-  if (!isObject(raw)) fail('"profiles" must be an object like { "ontwikkel": {}, "acceptatie": { "extends": "ontwikkel" } }')
+  if (!isObject(raw)) fail('"profiles" must be an object like { "dev": {}, "staging": { "extends": "dev" } }')
 
   const profiles: Record<string, ProfileDecl> = {}
   for (const [rawName, value] of Object.entries(raw as Record<string, unknown>)) {

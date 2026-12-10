@@ -13,7 +13,7 @@ import { PASSPHRASE, cleanEnv, fakeIO, harness, tempDir, writeJson, type Harness
 const ID = 'arc_runplan2222222222'
 const KEY = 'sk_test_runplan_7c1d9e4b'
 const DB_DEV = 'postgres://app:dev-pass-111@localhost:5432/acme'
-const DB_ACC = 'postgres://app:acc-pass-222@db-acc.example.com:5432/acme'
+const DB_STAGING = 'postgres://app:staging-pass-222@db-staging.example.com:5432/acme'
 
 let h: Harness
 
@@ -23,7 +23,7 @@ beforeAll(async () => {
     id: ID,
     name: 'acme-web',
     defaultProfile: 'dev',
-    profiles: { dev: { envFiles: ['.env.dev'] }, acc: { extends: 'dev', envFiles: ['.env.acc'] }, solo: {} },
+    profiles: { dev: { envFiles: ['.env.dev'] }, staging: { extends: 'dev', envFiles: ['.env.staging'] }, solo: {} },
     envFiles: ['.env.arca'],
     vars: {
       API_KEY: { required: true },
@@ -36,11 +36,11 @@ beforeAll(async () => {
   writeJson(join(h.dir, 'package.json'), { name: 'acme-web', scripts: { dev: 'arca run -- node app.js', other: 'node app.js' } })
   writeFileSync(join(h.dir, '.env.arca'), 'PORT=3000\nLOG_LEVEL=info\n') // loaded by arca for every profile
   writeFileSync(join(h.dir, '.env.dev'), 'LOG_LEVEL=debug\n') // dev's own, listed after .env.arca
-  writeFileSync(join(h.dir, '.env.acc'), 'LOG_LEVEL=warn\n') // acc's own: not for dev
+  writeFileSync(join(h.dir, '.env.staging'), 'LOG_LEVEL=warn\n') // staging's own: not for dev
   writeFileSync(join(h.dir, '.env.local'), 'PORT=4000\nSENTRY_DSN=\n') // the framework loads it
   writeFileSync(join(h.dir, '.env.example'), 'DATABASE_URL=postgres://user:pass@host/db\n') // a template
   await store('dev', { API_KEY: KEY, DATABASE_URL: DB_DEV, EXTRA_TOKEN: 'undeclared-value-1234' })
-  await store('acc', { DATABASE_URL: DB_ACC })
+  await store('staging', { DATABASE_URL: DB_STAGING })
 })
 
 /** A session as a person at a terminal gets it, without a terminal. */
@@ -65,16 +65,16 @@ describe('Variable sources', () => {
     const of = (name: string) => where(sources.vars.find((v) => v.name === name)!.sources)
     expect(of('API_KEY')).toEqual(['vault:dev', 'shell'])
     expect(of('PORT')).toEqual(['.env.arca (arca)', '.env.local']) // an empty shell value doesn't count
-    expect(of('LOG_LEVEL')).toEqual(['.env.dev (arca)', '.env.arca (arca)']) // not acc's .env.acc
+    expect(of('LOG_LEVEL')).toEqual(['.env.dev (arca)', '.env.arca (arca)']) // not staging's .env.staging
     expect(of('DATABASE_URL')).toEqual(['vault:dev']) // .env.example holds examples
     expect(of('SENTRY_DSN')).toEqual([]) // empty in .env.local
     expect(sources.envFileValues).toEqual({ PORT: '3000', LOG_LEVEL: 'debug' })
   })
 
   it('names inherited values, and includes stored values arca.json does not declare', async () => {
-    const sources = await variableSources(session(), 'acc', { shell: {} })
+    const sources = await variableSources(session(), 'staging', { shell: {} })
     const by = Object.fromEntries(sources.vars.map((v) => [v.name, v]))
-    expect(by.DATABASE_URL!.sources[0]).toMatchObject({ kind: 'vault', profile: 'acc', inherited: false, value: DB_ACC })
+    expect(by.DATABASE_URL!.sources[0]).toMatchObject({ kind: 'vault', profile: 'staging', inherited: false, value: DB_STAGING })
     expect(by.API_KEY!.sources[0]).toMatchObject({ kind: 'vault', profile: 'dev', inherited: true })
     expect(by.EXTRA_TOKEN).toMatchObject({ declared: false, required: false, sensitive: true })
     expect(sources.envFileValues.LOG_LEVEL).toBe('warn')
@@ -122,7 +122,7 @@ describe('Run plan', () => {
     expect(p.env.ARCA_PASSPHRASE).toBeUndefined()
     expect(p.overridden).toEqual(['API_KEY'])
     expect(p.missing).toEqual([])
-    expect(p.mask.map((x) => x.name).sort()).toEqual(['API_KEY', 'DATABASE_URL', 'DATABASE_URL@acc', 'EXTRA_TOKEN'])
+    expect(p.mask.map((x) => x.name).sort()).toEqual(['API_KEY', 'DATABASE_URL', 'DATABASE_URL@staging', 'EXTRA_TOKEN'])
   })
 
   it('--no-override lets the shell win', async () => {
@@ -146,7 +146,7 @@ describe('Run plan', () => {
   })
 
   it("inside a run of this project for another profile, drops that profile's values", async () => {
-    const outer = { ARCA_ACTIVE: ID, ARCA_PROFILE: 'acc', DATABASE_URL: DB_ACC, LOG_LEVEL: 'warn', API_KEY: KEY }
+    const outer = { ARCA_ACTIVE: ID, ARCA_PROFILE: 'staging', DATABASE_URL: DB_STAGING, LOG_LEVEL: 'warn', API_KEY: KEY }
     const p = await inject(outer, {}, 'dev')
     expect(p.env).toMatchObject({ DATABASE_URL: DB_DEV, LOG_LEVEL: 'debug', ARCA_PROFILE: 'dev' })
     expect(p.overridden).toEqual([])

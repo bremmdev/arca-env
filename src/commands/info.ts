@@ -87,8 +87,8 @@ export async function listCommand(s: Session): Promise<number> {
 
 /**
  * The `arca list` matrix:
- *                  ontwikkel ●    acceptatie         test
- *   DATABASE_URL   ✔ set          ✔ set              ↳ ontwikkel
+ *                  dev ●   staging   test
+ *   DATABASE_URL   ✔ set   ✔ set     ↳ dev
  */
 async function listMatrix(s: Session): Promise<number> {
   const p = s.out

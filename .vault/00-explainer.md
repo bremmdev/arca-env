@@ -10,7 +10,7 @@ The goal is **much safer than `.env` files**, not unbreakable. When safety and e
 | Config | A value that isn't sensitive: a port, a public key, a feature flag. It can stay in `.env` |
 | Store | The encrypted place on your machine where arca keeps secrets, outside every project |
 | `arca.json` | A small file in the repo that lists which variables a project needs, by name only |
-| Profile | A named set of values for the same variables, like `ontwikkel` or `acceptatie`. You switch between them with `arca use` |
+| Profile | A named set of values for the same variables, like `dev` or `staging`. You switch between them with `arca use` |
 | Masking | Replacing a secret in command output with a placeholder like `[arca:DATABASE_URL]` |
 | Human gate | The check that a real person at a terminal is asking, not an agent |
 | Leak guard | arca's check that no secret has crept (back) into your `.env` files |
@@ -116,7 +116,7 @@ arca checks **who is asking** before it does anything with a secret:
 | See a value (`npx arca reveal NAME`) | ✅ | ❌ |
 | Add, change or remove a value (`npx arca set NAME`) | ✅ | ❌ it's told to ask you |
 | See which variables exist (`npx arca list`, `npx arca check`) | ✅ | ✅ names only |
-| Switch to another profile (`npx arca use acceptatie`) | ✅ | ✅ it's asked to do this only when you ask |
+| Switch to another profile (`npx arca use staging`) | ✅ | ✅ it's asked to do this only when you ask |
 
 How arca tells you and an agent apart:
 
@@ -153,7 +153,7 @@ Error: password authentication failed. Connection: postgres://app:[arca:DATABASE
 
 - The placeholder names the variable, so debugging still works ("the app logs `DATABASE_URL` on startup") without showing the value.
 - arca also catches the common encoded forms of a value (URL-encoded, base64, JSON-escaped) and the password inside a connection string.
-- Values from *other* profiles are masked too. An acceptatie value that shows up during an ontwikkel run appears as `[arca:DATABASE_URL@acceptatie]`.
+- Values from *other* profiles are masked too. A staging value that shows up during a dev run appears as `[arca:DATABASE_URL@staging]`.
 - Server logs that dev tools send to the **browser console** (TanStack Devtools, React's server log replay in Next.js) are masked too. arca loads a small guard into the app that masks `console.*` calls before those tools see them.
 - Values shorter than 6 characters aren't masked, because replacing every `dev` or `3000` would wreck the output. arca warns when you store a secret that short.
 
@@ -173,12 +173,12 @@ You don't have to move everything. **Secrets go in arca, and non-sensitive confi
 
 ## 7. Profiles
 
-Often you want more than one set of values for the same variables: one for `ontwikkel`, one for `acceptatie`, one to try a feature against another API. A **profile** is such a set, and switching is one command:
+Often you want more than one set of values for the same variables: one for `dev`, one for `staging`, one to try a feature against another API. A **profile** is such a set, and switching is one command:
 
 ```console
-$ npx arca use acceptatie        # every npm run … now uses the acceptatie values
+$ npx arca use staging        # every npm run … now uses the staging values
 $ npm run dev
-arca ▸ profile acceptatie (via arca use) · 4 secrets · output masked
+arca ▸ profile staging (via arca use) · 4 secrets · output masked
 $ npx arca use --reset           # back to the default set
 ```
 
@@ -187,7 +187,7 @@ $ npx arca use --reset           # back to the default set
 - **The variables are declared once** in `arca.json`. A profile can **extend** another, so it only stores the values that differ.
 - **All profiles are equal.** None is locked or treated as more sensitive. The usual rules apply to each one: agents use scripts, output is masked, and only you change values.
 - **The banner** shows which set is active whenever it isn't the default, so you don't forget you switched.
-- Each profile can have its own config file (`.env.acceptatie`) for non-sensitive values that differ.
+- Each profile can have its own config file (`.env.staging`) for non-sensitive values that differ.
 
 ---
 
@@ -202,7 +202,7 @@ npx arca set DATABASE_URL
 npm run dev
 ```
 
-**An existing project with `.env` files.** `npx arca init` reads your files, suggests which variables are secrets and which are config, moves the secrets into arca, and wraps your scripts. It offers each extra file like `.env.acceptatie` as a profile, and adds a short "Secrets (arca)" section to `AGENTS.md` / `CLAUDE.md`. Your files aren't touched until you run `npx arca import --delete`.
+**An existing project with `.env` files.** `npx arca init` reads your files, suggests which variables are secrets and which are config, moves the secrets into arca, and wraps your scripts. It offers each extra file like `.env.staging` as a profile, and adds a short "Secrets (arca)" section to `AGENTS.md` / `CLAUDE.md`. Your files aren't touched until you run `npx arca import --delete`.
 
 **A teammate who clones the repo.** `npm run dev` tells them which variables are missing. `npx arca setup` then asks for each one, with its description and a link to where to get it, and can generate random values where `arca.json` allows it.
 

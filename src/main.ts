@@ -30,7 +30,7 @@ Everyday
         [--all-profiles]
   doctor                  Diagnose keychain, project, scripts and .env files
 
-Profiles (sets of values for the same variables, e.g. ontwikkel and acceptatie)
+Profiles (sets of values for the same variables, e.g. dev and staging)
   use [profile]           Show or switch the active profile for every arca run of this project
   use --reset             Back to the default profile
   profiles                List profiles: active, extends, values set, missing

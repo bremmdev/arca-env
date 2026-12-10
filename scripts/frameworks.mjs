@@ -19,22 +19,22 @@ import { pathToFileURL } from 'node:url'
 
 const repo = join(import.meta.dirname, '..')
 const fixtures = join(import.meta.dirname, 'frameworks')
-// The fixtures' arca.json: acceptatie extends ontwikkel, overrides DATABASE_URL, inherits
-// STRIPE_SECRET_KEY and adds .env.acceptatie (config that must win over the framework's .env.local).
+// The fixtures' arca.json: staging extends dev, overrides DATABASE_URL, inherits
+// STRIPE_SECRET_KEY and adds .env.staging (config that must win over the framework's .env.local).
 const SECRETS = {
-  ontwikkel: {
+  dev: {
     DATABASE_URL: 'postgres://app:fw-dev-s3cret-9z8y7x@db-dev.internal:5432/acme',
     STRIPE_SECRET_KEY: 'sk_test_fwsecret_4d3c2b1a0z',
   },
-  acceptatie: {
-    DATABASE_URL: 'postgres://app:fw-acc-s3cret-1a2b3c@db-acc.internal:5432/acme',
+  staging: {
+    DATABASE_URL: 'postgres://app:fw-staging-s3cret-1a2b3c@db-staging.internal:5432/acme',
   },
 }
-const STRIPE_LENGTH = SECRETS.ontwikkel.STRIPE_SECRET_KEY.length
+const STRIPE_LENGTH = SECRETS.dev.STRIPE_SECRET_KEY.length
 /** One dev server start per profile, in the same folder, so the second one runs on the first one's caches. */
 const RUNS = [
-  { profile: 'ontwikkel', env: {}, dbHost: 'db-dev.internal', config: 'from-env-local' },
-  { profile: 'acceptatie', env: { ARCA_PROFILE: 'acceptatie' }, dbHost: 'db-acc.internal', config: 'from-acceptatie' },
+  { profile: 'dev', env: {}, dbHost: 'db-dev.internal', config: 'from-env-local' },
+  { profile: 'staging', env: { ARCA_PROFILE: 'staging' }, dbHost: 'db-staging.internal', config: 'from-staging' },
 ]
 const PASSPHRASE = 'frameworks-passphrase-123'
 const PLAYWRIGHT = 'playwright-core@1.64.1'
