@@ -63,6 +63,12 @@ The decision for one run: run unchanged, refuse, run without a vault, or inject 
 **Nested run**:
 A run started inside a run of the same project. For the same profile it changes nothing. For another profile it replaces the outer run's values.
 
+**Wrapped script**:
+A package.json script that starts `arca run`. Only a wrapped script can be a verified script.
+
+**Verified script**:
+A wrapped script that started this run, checked against package.json: the run's command is the one written after `arca run` in it. Agents only get values through one.
+
 **Register loader**:
 The in-process way to start a run, for processes that don't start through a package script, such as IDE test runners and debuggers.
 _Avoid_: preload, hook

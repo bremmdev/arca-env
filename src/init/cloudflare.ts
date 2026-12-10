@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isSensitive } from '../config.js'
 import { arca } from '../hint.js'
+import { isBuildScript, isWrapped } from '../package-scripts.js'
 import { plural } from '../util.js'
 import { declareSecrets, findWranglerConfig, planSecrets } from '../wrangler.js'
-import { isBuildScript, isWrapped, unwrapped } from './scripts.js'
 import { ok, step, warn, type Note, type Plan, type Step } from './step.js'
 
 /** Wrangler gives the Worker only the env vars its config declares as secrets. */
@@ -33,7 +33,7 @@ export const wranglerSecrets: Step = {
         notes.push(step(`${plan.envs.map((e) => `env.${e}`).join(', ')} ${plan.envs.length === 1 ? "doesn't" : "don't"} inherit secrets: copy secrets.required there if you run \`wrangler dev --env <name>\``))
       }
       const scripts = project.pkg()?.scripts ?? {}
-      const builds = Object.keys(scripts).filter((k) => isWrapped(scripts[k]!) && isBuildScript(unwrapped(scripts[k]!)))
+      const builds = Object.keys(scripts).filter((k) => isWrapped(scripts[k]!) && isBuildScript(scripts[k]!))
       if (cloudflare && builds.length) {
         const one = builds.length === 1
         notes.push(warn(`${builds.join(', ')} ${one ? 'is' : 'are'} wrapped with arca run: with the secrets declared, the Cloudflare Vite plugin copies them into dist as .dev.vars. Unwrap ${one ? 'it' : 'them'}, and try the build with \`arca run -- vite preview\` (or \`astro preview\`).`))

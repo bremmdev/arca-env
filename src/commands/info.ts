@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_PROFILE, isSensitive } from '../config.js'
+import { isInteractive } from '../context.js'
 import { ArcaError } from '../errors.js'
 import { scanEnvFiles, type Finding } from '../leakguard.js'
 import { unsupportedPlatformMessage } from '../messages.js'
@@ -12,7 +13,7 @@ import type { AgentRunPolicy, VaultData } from '../store.js'
 import { pad, type Paint, type Style } from '../style.js'
 import { plural, shortDate } from '../util.js'
 import { arca, runScript } from '../hint.js'
-import { isWrapped, wrapCandidates } from '../init/scripts.js'
+import { isWrapped, wrapCandidates } from '../package-scripts.js'
 
 // Commands agents may use: they print names, never values.
 
@@ -207,7 +208,7 @@ export async function doctorCommand(s: Session): Promise<number> {
   const a = s.ctx.agent
   if (a.detected) info(`You look like an AI agent: ${a.name} via ${a.via}. Values can't be shown or changed from here.`)
   else info('No AI agent detected')
-  info(s.ctx.interactiveOutput && s.ctx.stdinIsTTY ? 'Interactive terminal' : 'Not an interactive terminal')
+  info(isInteractive(s.ctx) ? 'Interactive terminal' : 'Not an interactive terminal')
   if (s.ctx.ci) info('CI detected: wrapped scripts pass through without a store')
 
   s.print(p('bold', '\nStore'))

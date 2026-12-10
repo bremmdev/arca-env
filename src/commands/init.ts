@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { newConfig, newProjectId, parseProject, updateConfigFile } from '../config.js'
+import { isInteractive } from '../context.js'
 import { ArcaError } from '../errors.js'
 import { addDevCommand } from '../hint.js'
 import { agentsSection, denyRules, outdatedSection } from '../init/agents.js'
@@ -45,7 +46,7 @@ export async function initCommand(s: Session, opts: InitOptions): Promise<number
   const project = new ProjectFolder(s.dir, s.ctx.agent.name)
   const pkg = project.pkg()
   // Without a terminal (agents, scripts) init uses the defaults instead of asking.
-  const interactive = s.ctx.interactiveOutput && s.ctx.stdinIsTTY && !opts.yes
+  const interactive = isInteractive(s.ctx) && !opts.yes
   const asker = interactive ? terminal(s) : defaults
   const report = (notes: Note[]) => {
     for (const n of notes) s.note(render(s, n))

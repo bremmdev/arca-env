@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { parseEnv as nodeParseEnv } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { parseProject, profileChain, profileEnvFiles } from '../src/config.js'
-import { arcaRunCommands, detectAgent, verifyScript } from '../src/context.js'
+import { detectAgent } from '../src/context.js'
 import { newMasterKey, open, seal, unwrapMasterKey, vaultKey, wrapMasterKey } from '../src/crypto.js'
 import { parseEnv, removeEntries } from '../src/envfiles.js'
 import { scanEnvFiles, secretReason } from '../src/leakguard.js'
 import { addDevCommand, arca, detectPackageManager, installCommand, runScript, setPackageManager } from '../src/hint.js'
+import { arcaRunCommands, isWrapped, verifyScript } from '../src/package-scripts.js'
 import { decideRun, humanGate } from '../src/policy.js'
 import { Store } from '../src/store.js'
 import { cleanEnv, fakeIO, tempDir } from './helpers.js'
@@ -135,7 +136,19 @@ describe('script verification', () => {
     expect(arcaRunCommands('arca run -- next dev')).toEqual([['next', 'dev']])
     expect(arcaRunCommands('npx arca run --only A,B -- vitest run')).toEqual([['vitest', 'run']])
     expect(arcaRunCommands('tsc && arca run node server.js')).toEqual([['node', 'server.js']])
+    expect(arcaRunCommands('arca run -p staging --passthrough next dev')).toEqual([['next', 'dev']])
+    expect(arcaRunCommands('arca run --project-dir app -- vite')).toEqual([['vite']])
     expect(arcaRunCommands('next dev')).toEqual([])
+  })
+
+  it('counts a script as wrapped when it starts `arca run`, as verification reads it', () => {
+    expect(isWrapped('arca run -- next dev')).toBe(true)
+    expect(isWrapped('npx arca run --only A -- vitest run')).toBe(true)
+    expect(isWrapped('tsc && arca run node server.js')).toBe(true)
+    expect(isWrapped('next dev')).toBe(false)
+    // Mentions of `arca run` that never start it.
+    expect(isWrapped('echo "use arca run"')).toBe(false)
+    expect(isWrapped('my-arca run')).toBe(false)
   })
 
   it('accepts the declared script, with extra args', () => {

@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto'
-import type { Context, Invocation } from './context.js'
+import { isInteractive, type Context } from './context.js'
 import { ArcaError } from './errors.js'
 import type { IO } from './io.js'
 import { agentAdhocMessage, agentDeniedMessage, agentRevealMessage, agentWriteMessage, notInteractiveMessage } from './messages.js'
+import type { Invocation } from './package-scripts.js'
 import type { AgentRunPolicy } from './store.js'
 
 // Three fixed rules:
@@ -36,16 +37,15 @@ export interface GateOptions {
  * lets the human through.
  */
 export async function humanGate(io: IO, ctx: Context, opts: GateOptions): Promise<void> {
-  const stdinOk = ctx.stdinIsTTY || Boolean(opts.allowPipedStdin)
-  const interactive = ctx.interactiveOutput && stdinOk
   if (ctx.agent.detected) {
-    if (interactive && ctx.stdinIsTTY) {
+    // The challenge is typed, so stdin must be the terminal even for `set` from a pipe.
+    if (isInteractive(ctx)) {
       await challenge(io, ctx)
       return
     }
     throw new ArcaError(opts.kind === 'reveal' ? agentRevealMessage(ctx.agent) : agentWriteMessage(ctx.agent, opts.command))
   }
-  if (!interactive) throw new ArcaError(notInteractiveMessage(opts.command))
+  if (!isInteractive(ctx, opts.allowPipedStdin)) throw new ArcaError(notInteractiveMessage(opts.command))
 }
 
 async function challenge(io: IO, ctx: Context): Promise<void> {
