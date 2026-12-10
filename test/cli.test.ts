@@ -311,6 +311,58 @@ describe('teammates, CI and edge cases', () => {
     expect(r.io.err()).toContain('turned off secrets for AI agents')
     expect((await h.agent(['policy', 'set', 'agent-run', 'scripts'])).code).toBe(1)
   })
+
+  it('export --format dotenv reads back unchanged, backslashes and all', async () => {
+    const h = project()
+    const values: Record<string, string> = {
+      STRIPE_SECRET_KEY: String.raw`-----BEGIN KEY-----\nMIIEabc\n-----END KEY-----`,
+      AUTH_SECRET: String.raw`C:\Users\me\it's "quoted"`,
+      // Both quote kinds: double quotes, the one form that can't hold a literal backslash-n.
+      PORT: "multi\nline 'with' `both`",
+    }
+    for (const [name, value] of Object.entries(values)) expect((await h.human(['set', name], { stdin: value })).code).toBe(0)
+    expect((await h.human(['export', '--output', 'dump.env'])).code).toBe(0)
+    const text = readFileSync(join(h.dir, 'dump.env'), 'utf8')
+    const { parseEnv } = await import('../src/envfiles.js')
+    const { parseEnv: nodeParseEnv } = await import('node:util')
+    expect(parseEnv(text)).toEqual(values)
+    // Node's parser too, for the values it can read back (it can't take double quotes with a \n inside).
+    expect(nodeParseEnv(text)).toMatchObject({ STRIPE_SECRET_KEY: values.STRIPE_SECRET_KEY, AUTH_SECRET: values.AUTH_SECRET })
+  })
+
+  it('a value set while import waits for an answer is kept', async () => {
+    const h = project()
+    expect((await h.human(['set', 'STRIPE_SECRET_KEY'], { stdin: STRIPE })).code).toBe(0)
+    writeFileSync(join(h.dir, 'new.env'), 'STRIPE_SECRET_KEY=sk_test_51NewNewNewNew999999\n')
+    const io = fakeIO({ cwd: h.dir, env: cleanEnv({ ARCA_HOME: h.store, ARCA_PASSPHRASE: PASSPHRASE }), tty: true })
+    // Another terminal stores a value while import asks whether to overwrite.
+    io.prompts.confirm = async () => {
+      expect((await h.human(['set', 'AUTH_SECRET'], { stdin: 'set-meanwhile-123456' })).code).toBe(0)
+      return true
+    }
+    expect(await main(['import', 'new.env'], io), io.all()).toBe(0)
+    expect((await h.human(['reveal', 'AUTH_SECRET'])).io.out().trim()).toBe('set-meanwhile-123456')
+    expect((await h.human(['reveal', 'STRIPE_SECRET_KEY'])).io.out().trim()).toBe('sk_test_51NewNewNewNew999999')
+  })
+
+  it('doctor reports an invalid package.json instead of crashing', async () => {
+    const h = project()
+    writeFileSync(join(h.dir, 'package.json'), '{ not json')
+    const { code, io } = await h.task(['doctor'])
+    expect(code).toBe(1)
+    expect(io.out()).toContain("package.json isn't valid JSON")
+    expect(io.all()).not.toContain('unexpected error')
+  })
+
+  it('init --project-dir sets up that folder', async () => {
+    const h = harness(tempDir())
+    mkdirSync(join(h.dir, 'app'))
+    writeJson(join(h.dir, 'app', 'package.json'), { name: 'app', scripts: { dev: 'next dev' } })
+    expect((await h.agent(['init', '--project-dir', 'app'])).code).toBe(0)
+    expect(existsSync(join(h.dir, 'app', 'arca.json'))).toBe(true)
+    expect(existsSync(join(h.dir, 'arca.json'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(h.dir, 'app', 'package.json'), 'utf8')).scripts.dev).toBe('arca run -- next dev')
+  })
 })
 
 void mkdirSync

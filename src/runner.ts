@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { constants } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import spawn from 'cross-spawn'
-import { ArcaError } from './errors.js'
+import { ArcaError, EXIT_USAGE } from './errors.js'
 import { summarizeFindings } from './leakguard.js'
 import { Redactor, createMaskedWriter, needlesFor } from './redact.js'
 import { banner, missingMessage } from './messages.js'
@@ -20,7 +20,7 @@ export interface RunOptions {
 export async function runCommand(s: Session, opts: RunOptions): Promise<number> {
   const { io, ctx } = s
   const command = opts.command
-  if (command.length === 0) throw new ArcaError('arca: nothing to run. Usage: arca run -- <command> [args…]', 2)
+  if (command.length === 0) throw new ArcaError(`arca: nothing to run. Usage: ${arca()} run -- <command> [args…]`, EXIT_USAGE)
   if (s.project) s.warnConfig()
 
   const plan = await planRun(s, { env: io.env, command, only: opts.only, noOverride: opts.noOverride })

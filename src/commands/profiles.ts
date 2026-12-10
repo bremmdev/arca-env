@@ -4,6 +4,7 @@ import { humanGate } from '../policy.js'
 import type { ResolvedVar, Session } from '../session.js'
 import { variableSources } from '../sources.js'
 import { pad, type Style } from '../style.js'
+import type { VaultData } from '../store.js'
 import { plural } from '../util.js'
 import { arca } from '../hint.js'
 import { activeWhy, sourceLabel } from './info.js'
@@ -200,14 +201,20 @@ async function copyProfile(s: Session, rawFrom: string | undefined, rawTo: strin
     if (answer === null) throw new ArcaError('arca: cancelled. Nothing was changed.')
     overwrite = answer
   }
-  const copied: string[] = []
-  for (const [n, v] of picked) {
-    if (target.vars[n]?.value === v.value) continue
-    if (target.vars[n] && !overwrite) continue
-    storeValue(target, n, v.value, `copy:${from}`)
-    copied.push(n)
+  const copyInto = (vault: VaultData): string[] => {
+    const copied: string[] = []
+    for (const [n, v] of picked) {
+      const current = Object.hasOwn(vault.vars, n) ? vault.vars[n] : undefined
+      if (current?.value === v.value) continue
+      if (current && !overwrite) continue
+      storeValue(vault, n, v.value, `copy:${from}`)
+      copied.push(n)
+    }
+    return copied
   }
-  if (copied.length) await s.writeVault(target, to)
+  // Tried on a copy first, so nothing is written when nothing changes.
+  let copied = copyInto(structuredClone(target))
+  if (copied.length) copied = await s.updateVault(copyInto, to)
   const skipped = picked.length - copied.length
   s.note(`${s.err('green', '✔')} Copied ${plural(copied.length, 'value')} from ${from} to ${to}${copied.length ? `: ${copied.join(', ')}` : ''}`)
   if (skipped) s.note(s.err('dim', `  ${plural(skipped, 'value')} left as ${to} had ${skipped === 1 ? 'it' : 'them'}`))

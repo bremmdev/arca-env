@@ -50,10 +50,9 @@ function session(env: NodeJS.ProcessEnv = {}, opts: { profile?: string; dir?: st
 }
 
 async function store(profile: string, values: Record<string, string>): Promise<void> {
-  const s = session({}, { profile })
-  const vault = await s.readVault()
-  for (const [name, value] of Object.entries(values)) storeValue(vault, name, value, 'test')
-  await s.writeVault(vault)
+  await session({}, { profile }).updateVault((vault) => {
+    for (const [name, value] of Object.entries(values)) storeValue(vault, name, value, 'test')
+  })
 }
 
 const where = (sources: Source[]) => sources.map((x) => (x.kind === 'vault' ? `vault:${x.profile}` : x.kind === 'shell' ? 'shell' : `${x.file}${x.loaded ? ' (arca)' : ''}`))

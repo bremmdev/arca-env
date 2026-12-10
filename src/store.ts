@@ -160,6 +160,37 @@ export class Store {
   }
 
   writeVault(master: Buffer, id: string, profile: string, data: VaultData): void {
+    this.withLock(id, () => this.writeVaultFile(master, id, profile, data))
+  }
+
+  /**
+   * Reads, changes and writes a vault while holding the project's lock, so a change another
+   * arca process made since this one last read the vault isn't overwritten. `mutate` must be
+   * synchronous and quick: no prompts while the lock is held.
+   */
+  updateVault<T>(master: Buffer, id: string, profile: string, mutate: (data: VaultData) => T): { result: T; data: VaultData } {
+    return this.withLock(id, () => {
+      const data = this.readVault(master, id, profile)
+      const result = mutate(data)
+      this.writeVaultFile(master, id, profile, data)
+      return { result, data }
+    })
+  }
+
+  /** Moves a vault to another profile, unless that profile has one. Returns whether it moved. */
+  moveVault(master: Buffer, id: string, from: string, to: string): boolean {
+    return this.withLock(id, () => {
+      if (!this.hasVault(id, from) || this.hasVault(id, to)) return false
+      this.writeVaultFile(master, id, to, this.readVault(master, id, from))
+      const file = this.vaultFile(id, from)
+      rmSync(file, { force: true })
+      rmSync(`${file}.bak`, { force: true })
+      return true
+    })
+  }
+
+  /** Call with the project's lock held. */
+  private writeVaultFile(master: Buffer, id: string, profile: string, data: VaultData): void {
     const sealed = seal(vaultKey(master, id, profile), JSON.stringify(data), vaultAad(id, profile))
     const envelope: Envelope = {
       format: 'arca-vault',
@@ -170,11 +201,9 @@ export class Store {
       alg: 'aes-256-gcm',
       ...sealed,
     }
-    this.withLock(id, () => {
-      const file = this.vaultFile(id, profile)
-      if (existsSync(file)) copyFileSync(file, `${file}.bak`)
-      atomicWrite(file, JSON.stringify(envelope, null, 2) + '\n')
-    })
+    const file = this.vaultFile(id, profile)
+    if (existsSync(file)) copyFileSync(file, `${file}.bak`)
+    atomicWrite(file, JSON.stringify(envelope, null, 2) + '\n')
   }
 
   // ── policy ──────────────────────────────────────────────────────────────
@@ -203,9 +232,9 @@ export class Store {
 
   removeProject(id: string): void {
     rmSync(this.projectDir(id), { recursive: true, force: true })
-    const reg = this.readRegistry()
-    delete reg[id]
-    this.writeJson('registry.json', reg)
+    this.updateJson<Record<string, RegistryEntry>>('registry.json', {}, (reg) => {
+      delete reg[id]
+    })
   }
 
   // ── global files ────────────────────────────────────────────────────────
@@ -214,8 +243,9 @@ export class Store {
     return this.readJson<GlobalConfig>('config.json') ?? {}
   }
 
-  writeGlobalConfig(cfg: GlobalConfig): void {
-    this.writeJson('config.json', cfg)
+  /** Changes config.json while holding the store's lock. */
+  updateGlobalConfig(mutate: (cfg: GlobalConfig) => void): void {
+    this.updateJson<GlobalConfig>('config.json', {}, mutate)
   }
 
   readRegistry(): Record<string, RegistryEntry> {
@@ -224,17 +254,18 @@ export class Store {
 
   /** Records where a project lives. Returns the previous entry so callers can detect ID collisions. */
   touchRegistry(id: string, info: { name: string; root: string; gitRemote: string | null }): RegistryEntry | undefined {
-    const reg = this.readRegistry()
-    const prev = reg[id]
-    const roots = new Set(prev?.roots ?? [])
-    roots.add(info.root)
-    reg[id] = {
-      name: info.name,
-      roots: [...roots],
-      gitRemote: info.gitRemote ?? prev?.gitRemote ?? null,
-      lastUsed: new Date().toISOString(),
-    }
-    this.writeJson('registry.json', reg)
+    let prev: RegistryEntry | undefined
+    this.updateJson<Record<string, RegistryEntry>>('registry.json', {}, (reg) => {
+      prev = Object.hasOwn(reg, id) ? reg[id] : undefined
+      const roots = new Set(prev?.roots ?? [])
+      roots.add(info.root)
+      reg[id] = {
+        name: info.name,
+        roots: [...roots],
+        gitRemote: info.gitRemote ?? prev?.gitRemote ?? null,
+        lastUsed: new Date().toISOString(),
+      }
+    })
     return prev
   }
 
@@ -248,14 +279,25 @@ export class Store {
     }
   }
 
-  writeJson(name: string, data: unknown): void {
-    ensureDir(this.root)
-    atomicWrite(join(this.root, name), JSON.stringify(data, null, 2) + '\n')
+  /**
+   * Reads, changes and writes one of the store's own JSON files while holding the store's lock,
+   * so two arca processes (in two projects, say) don't drop each other's entries.
+   */
+  private updateJson<T extends object>(name: string, empty: T, mutate: (data: T) => void): void {
+    this.lock(this.root, () => {
+      const data = this.readJson<T>(name) ?? empty
+      mutate(data)
+      atomicWrite(join(this.root, name), JSON.stringify(data, null, 2) + '\n')
+    })
   }
 
-  /** Serialises writes to one project's files across processes. */
+  /** Serialises changes to one project's files across processes. */
   withLock<T>(id: string, fn: () => T): T {
-    const dir = this.projectDir(id)
+    return this.lock(this.projectDir(id), fn)
+  }
+
+  /** Runs `fn` holding `dir/.lock`. Not reentrant: `fn` must not take the same lock. */
+  private lock<T>(dir: string, fn: () => T): T {
     ensureDir(dir)
     const lock = join(dir, '.lock')
     const deadline = Date.now() + 5000

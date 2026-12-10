@@ -108,7 +108,13 @@ async function readPassphraseKey(store: Store, io: IO): Promise<Buffer | null> {
   if (cached && 'key' in cached) return cached.key
   // Containers block the kernel keyring by design, so only a fixable cause gets a line on every run.
   if (cached?.binding) io.stderr.write(`arca: the passphrase can't be remembered: ${cached.problem}.\n`)
-  const key = unwrapMasterKey(JSON.parse(text) as WrappedKey, await getPassphrase(io, 'arca passphrase'))
+  let wrapped: WrappedKey
+  try {
+    wrapped = JSON.parse(text) as WrappedKey
+  } catch {
+    throw new ArcaError(`arca: ${file} is corrupt (not valid JSON), so the master key can't be unwrapped.`)
+  }
+  const key = unwrapMasterKey(wrapped, await getPassphrase(io, 'arca passphrase'))
   if (!cached) await cacheKey(store, io, key, text)
   return key
 }

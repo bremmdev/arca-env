@@ -42,7 +42,7 @@ export interface InitOptions {
 
 export async function initCommand(s: Session, opts: InitOptions): Promise<number> {
   const { io } = s
-  const project = new ProjectFolder(io.cwd, s.ctx.agent.name)
+  const project = new ProjectFolder(s.dir, s.ctx.agent.name)
   const pkg = project.pkg()
   // Without a terminal (agents, scripts) init uses the defaults instead of asking.
   const interactive = s.ctx.interactiveOutput && s.ctx.stdinIsTTY && !opts.yes

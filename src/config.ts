@@ -114,7 +114,7 @@ export function parseProject(text: string, file: string): Project {
   const ignore = (lg as Record<string, unknown>).ignore ?? []
   if (!Array.isArray(ignore) || ignore.some((k) => typeof k !== 'string')) fail('"leakGuard.ignore" must be an array of variable names')
 
-  const vars: Record<string, VarDecl> = {}
+  const vars = dict<VarDecl>()
   const rawVars = o.vars ?? {}
   if (!isObject(rawVars)) fail('"vars" must be an object')
   for (const [key, value] of Object.entries(rawVars as Record<string, unknown>)) {
@@ -200,7 +200,7 @@ function parseProfiles(
   const raw = o.profiles ?? {}
   if (!isObject(raw)) fail('"profiles" must be an object like { "dev": {}, "staging": { "extends": "dev" } }')
 
-  const profiles: Record<string, ProfileDecl> = {}
+  const profiles = dict<ProfileDecl>()
   for (const [rawName, value] of Object.entries(raw as Record<string, unknown>)) {
     const name = normalizeProfile(rawName)
     const bad = invalidProfileName(name)
@@ -226,7 +226,8 @@ function parseProfiles(
   const declared = Object.keys(profiles)
   if (declared.length === 0) {
     const name = defaultProfile ?? DEFAULT_PROFILE
-    return { profiles: { [name]: { envFiles: [] } }, defaultProfile: name }
+    profiles[name] = { envFiles: [] }
+    return { profiles, defaultProfile: name }
   }
   if (defaultProfile === undefined) defaultProfile = DEFAULT_PROFILE in profiles ? DEFAULT_PROFILE : declared[0]!
   else if (!(defaultProfile in profiles)) fail(`"defaultProfile" is "${defaultProfile}", which isn't in "profiles" (${declared.join(', ')})`)
@@ -264,6 +265,14 @@ export function profileChildren(config: ArcaConfig, profile: string): string[] {
   return Object.entries(config.profiles)
     .filter(([, d]) => d.extends === profile)
     .map(([n]) => n)
+}
+
+/**
+ * A map from names people type (variables, profiles) without Object.prototype, so `in` and
+ * lookups don't find "constructor" or "toString" in an empty arca.json.
+ */
+function dict<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

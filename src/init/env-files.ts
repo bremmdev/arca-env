@@ -155,7 +155,9 @@ export class EnvMigration {
     const { io } = s
     const profiles = this.profiles.filter((p) => p.store.size > 0)
     if (!this.secrets.length && !profiles.length) return []
-    const session = new Session(io, { keys: s.keys }) // with the new arca.json
+    // With the new arca.json. The dev files' secrets belong to the default profile, whatever
+    // ARCA_PROFILE or `arca use` says.
+    const session = new Session(io, { projectDir: this.project.root, profile: this.project.config().defaultProfile, keys: s.keys })
     try {
       await humanGate(io, session.ctx, { kind: 'write', command: `${arca()} import` })
     } catch (e) {
@@ -184,22 +186,21 @@ export class EnvMigration {
   }
 
   private async store(session: Session, profiles: ProfilePlan[]): Promise<void> {
+    const values = this.secrets.filter((k) => this.values.get(k) !== '')
     if (this.secrets.length) {
-      const vault = await session.readVault()
-      for (const k of this.secrets) {
-        const v = this.values.get(k)!
-        if (v === '') continue
-        const source = [...this.files].reverse().find((f) => f.entries.some((e) => e.key === k))?.name ?? '.env'
-        storeValue(vault, k, v, `import:${source}`)
-        this.imported++
-      }
-      await session.writeVault(vault)
+      await session.updateVault((vault) => {
+        for (const k of values) {
+          const source = [...this.files].reverse().find((f) => f.entries.some((e) => e.key === k))?.name ?? '.env'
+          storeValue(vault, k, this.values.get(k)!, `import:${source}`)
+        }
+      })
+      this.imported += values.length
     }
     for (const p of profiles) {
-      const ps = new Session(session.io, { profile: p.name, keys: session.keys })
-      const vault = await ps.readVault()
-      for (const [k, v] of p.store) storeValue(vault, k, v, `import:${p.file.name}`)
-      await ps.writeVault(vault)
+      const ps = new Session(session.io, { projectDir: this.project.root, profile: p.name, keys: session.keys })
+      await ps.updateVault((vault) => {
+        for (const [k, v] of p.store) storeValue(vault, k, v, `import:${p.file.name}`)
+      })
       this.imported += p.store.size
     }
   }

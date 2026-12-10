@@ -7,7 +7,7 @@ import { ArcaError } from '../errors.js'
 import { secretReason } from '../leakguard.js'
 import { humanGate } from '../policy.js'
 import { MIN_NEEDLE_LENGTH } from '../redact.js'
-import type { Session } from '../session.js'
+import type { ResolvedVar, Session } from '../session.js'
 import { variableSources } from '../sources.js'
 import type { VaultData } from '../store.js'
 import { plural, suggest } from '../util.js'
@@ -15,13 +15,16 @@ import { arca, runScript } from '../hint.js'
 
 const now = () => new Date().toISOString()
 
+/** A vault entry, ignoring Object.prototype (a value named "constructor" is a value like any other). */
+const own = <T>(record: Record<string, T>, name: string): T | undefined => (Object.hasOwn(record, name) ? record[name] : undefined)
+
 export function storeValue(vault: VaultData, name: string, value: string, source: string): void {
-  const old = vault.vars[name]
+  const old = own(vault.vars, name)
   vault.vars[name] = {
     value,
     updatedAt: now(),
     source,
-    previous: old ? { value: old.value, updatedAt: old.updatedAt } : (vault.removed[name] ?? null),
+    previous: old ? { value: old.value, updatedAt: old.updatedAt } : (own(vault.removed, name) ?? null),
   }
   delete vault.removed[name]
 }
@@ -78,10 +81,12 @@ export async function setCommand(s: Session, opts: SetOptions): Promise<number> 
   }
   if (value === '') throw new ArcaError(`arca: empty value. Nothing was changed. (To remove a value, use \`${arca()} unset NAME\`.)`)
 
-  const vault = await s.readVault()
-  const existed = name in vault.vars
-  storeValue(vault, name, value, opts.generate !== undefined ? 'generate' : fromStdin ? 'stdin' : 'set')
-  await s.writeVault(vault)
+  const source = opts.generate !== undefined ? 'generate' : fromStdin ? 'stdin' : 'set'
+  const existed = await s.updateVault((vault) => {
+    const existed = Object.hasOwn(vault.vars, name)
+    storeValue(vault, name, value, source)
+    return existed
+  })
 
   if (!(name in declared)) {
     let declare = false
@@ -115,16 +120,18 @@ export async function unsetCommand(s: Session, rawName: string | undefined): Pro
   s.requireProject()
   const name = checkName(rawName, `${arca()} unset NAME`)
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} unset ${name}${s.profileFlag()}` })
-  const vault = await s.readVault()
-  const v = vault.vars[name]
-  if (!v) {
+  const notStored = () => new ArcaError(`arca: ${name} is not stored in arca for ${s.forWhom()}.`)
+  if (!Object.hasOwn((await s.readVault()).vars, name)) {
     const inherited = (await s.resolve()).get(name)
     if (inherited) throw inheritedError(s, name, inherited.profile, 'unset')
-    throw new ArcaError(`arca: ${name} is not stored in arca for ${s.forWhom()}.`)
+    throw notStored()
   }
-  vault.removed[name] = { value: v.value, updatedAt: v.updatedAt }
-  delete vault.vars[name]
-  await s.writeVault(vault)
+  await s.updateVault((vault) => {
+    const v = own(vault.vars, name)
+    if (!v) throw notStored() // removed by another arca process since
+    vault.removed[name] = { value: v.value, updatedAt: v.updatedAt }
+    delete vault.vars[name]
+  })
   const fallback = (await s.resolve()).get(name)
   s.note(`${s.err('green', '✔')} Removed ${name}${s.multiProfile ? ` from profile ${s.profile}` : ''}. \`${arca()} restore ${name}${s.profileFlag()}\` brings it back.`)
   if (fallback) s.note(s.err('dim', `  ${s.profile} now inherits ${name} from ${fallback.profile}.`))
@@ -135,8 +142,30 @@ export async function restoreCommand(s: Session, rawName: string | undefined): P
   s.requireProject()
   const name = checkName(rawName, `${arca()} restore NAME`)
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} restore ${name}${s.profileFlag()}` })
+  const nothing = () => new ArcaError(`arca: there's no previous value of ${name} to restore${s.multiProfile ? ` in profile ${s.profile}` : ''}.`)
   const vault = await s.readVault()
-  const current = vault.vars[name]
+  if (!restorable(vault, name)) {
+    const inherited = (await s.resolve()).get(name)
+    if (!Object.hasOwn(vault.vars, name) && inherited) throw inheritedError(s, name, inherited.profile, 'restore')
+    throw nothing()
+  }
+  await s.updateVault((vault) => {
+    if (!restoreIn(vault, name)) throw nothing() // changed by another arca process since
+  })
+  s.note(`${s.err('green', '✔')} Restored the previous value of ${name}. Run it again to undo.`)
+  return 0
+}
+
+/** Whether a value has a previous value, or was removed, so restore can bring it back. */
+function restorable(vault: VaultData, name: string): boolean {
+  const current = own(vault.vars, name)
+  return Boolean(current ? current.previous : own(vault.removed, name))
+}
+
+/** Brings back a value's previous or removed value. False when there's none. */
+function restoreIn(vault: VaultData, name: string): boolean {
+  if (!restorable(vault, name)) return false
+  const current = own(vault.vars, name)
   if (current?.previous) {
     vault.vars[name] = {
       value: current.previous.value,
@@ -144,16 +173,8 @@ export async function restoreCommand(s: Session, rawName: string | undefined): P
       source: 'restore',
       previous: { value: current.value, updatedAt: current.updatedAt },
     }
-  } else if (!current && vault.removed[name]) {
-    storeValue(vault, name, vault.removed[name].value, 'restore')
-  } else {
-    const inherited = (await s.resolve()).get(name)
-    if (!current && inherited) throw inheritedError(s, name, inherited.profile, 'restore')
-    throw new ArcaError(`arca: there's no previous value of ${name} to restore${s.multiProfile ? ` in profile ${s.profile}` : ''}.`)
-  }
-  await s.writeVault(vault)
-  s.note(`${s.err('green', '✔')} Restored the previous value of ${name}. Run it again to undo.`)
-  return 0
+  } else storeValue(vault, name, own(vault.removed, name)!.value, 'restore')
+  return true
 }
 
 // ── reveal / export ──────────────────────────────────────────────────────
@@ -183,7 +204,7 @@ export async function exportCommand(s: Session, opts: { format?: string; output?
   let text: string
   if (format === 'json') text = JSON.stringify(Object.fromEntries(entries), null, 2)
   else if (format === 'shell') text = entries.map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'`).join('\n')
-  else text = entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n')
+  else text = entries.map(([k, v]) => `${k}=${dotenvQuote(v)}`).join('\n')
   if (opts.output) {
     const file = resolve(s.io.cwd, opts.output)
     writeFileSync(file, text + '\n', { mode: 0o600 })
@@ -197,12 +218,21 @@ export async function exportCommand(s: Session, opts: { format?: string; output?
   return 0
 }
 
+/**
+ * A dotenv value that reads back unchanged. Single quotes and backticks are literal in dotenv
+ * (and Node's util.parseEnv), even across lines. Double quotes turn `\n` into a newline and
+ * can't escape a backslash, so they're the last resort, for values holding both ' and `.
+ */
+export function dotenvQuote(value: string): string {
+  for (const q of ["'", '`']) if (!value.includes(q)) return `${q}${value}${q}`
+  return JSON.stringify(value)
+}
+
 // ── setup ────────────────────────────────────────────────────────────────
 
 export async function setupCommand(s: Session, opts: { all?: boolean }): Promise<number> {
   const project = s.requireProject()
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} setup${s.profileFlag()}` })
-  const vault = await s.readVault()
   // Setup gets secrets into arca, so a value from the shell or a .env file doesn't count.
   const sources = await variableSources(s, s.profile, { shell: s.io.env })
   const names = opts.all ? sources.vars.filter((v) => v.declared && v.sensitive && !v.sources.some((x) => x.kind === 'vault')).map((v) => v.name) : sources.notStored
@@ -232,8 +262,8 @@ export async function setupCommand(s: Session, opts: { all?: boolean }): Promise
       s.note(s.err('dim', `  skipped ${name}`))
       continue
     }
-    storeValue(vault, name, value, 'setup')
-    await s.writeVault(vault)
+    const entered = value
+    await s.updateVault((vault) => storeValue(vault, name, entered, 'setup'))
     set++
   }
   const left = todo.length - set
@@ -289,6 +319,39 @@ export function planImport(s: Session, files: string[], opts: { only?: string[];
   return { sources, secrets, skipped }
 }
 
+/**
+ * Stores the planned secrets in `vault`: values it already has count as imported, values the
+ * profile inherits unchanged stay inherited, and different values are replaced only with `overwrite`.
+ */
+function importInto(
+  vault: VaultData,
+  secrets: ImportPlan['secrets'],
+  opts: { overwrite: boolean; resolved: Map<string, ResolvedVar>; profile: string },
+): { imported: string[]; inheritedSame: string[]; changed: boolean } {
+  const imported: string[] = []
+  const inheritedSame: string[] = []
+  let changed = false
+  for (const [key, v] of secrets) {
+    const current = own(vault.vars, key)
+    if (current?.value === v.value) {
+      imported.push(key)
+      continue
+    }
+    // Same value as the profile it extends: keep inheriting instead of storing a copy.
+    const parent = opts.resolved.get(key)
+    if (!current && parent && parent.profile !== opts.profile && parent.value === v.value) {
+      imported.push(key)
+      inheritedSame.push(key)
+      continue
+    }
+    if (current && !opts.overwrite) continue
+    storeValue(vault, key, v.value, `import:${v.file}`)
+    imported.push(key)
+    changed = true
+  }
+  return { imported, inheritedSame, changed }
+}
+
 export function defaultImportFiles(s: Session): string[] {
   const root = s.requireProject().root
   return DEV_FILES.filter((f) => existsSync(join(root, f)))
@@ -304,34 +367,18 @@ export async function importCommand(s: Session, opts: ImportOptions): Promise<nu
   const vault = await s.readVault()
   const resolved = await s.resolve()
 
-  const conflicts = [...plan.secrets].filter(([k, v]) => vault.vars[k] && vault.vars[k].value !== v.value).map(([k]) => k)
+  const conflicts = [...plan.secrets].filter(([k, v]) => own(vault.vars, k) && own(vault.vars, k)!.value !== v.value).map(([k]) => k)
   let overwrite = Boolean(opts.yes)
   if (conflicts.length && !opts.yes) {
     const answer = await s.io.prompts.confirm(`${conflicts.join(', ')} already in arca with a different value. Overwrite?`, false)
     if (answer === null) throw new ArcaError('arca: cancelled. Nothing was changed.')
     overwrite = answer
   }
-  const imported: string[] = []
-  const inheritedSame: string[] = []
-  let changed = false
-  for (const [key, v] of plan.secrets) {
-    if (vault.vars[key]?.value === v.value) {
-      imported.push(key)
-      continue
-    }
-    // Same value as the profile it extends: keep inheriting instead of storing a copy.
-    const parent = resolved.get(key)
-    if (!vault.vars[key] && parent && parent.profile !== s.profile && parent.value === v.value) {
-      imported.push(key)
-      inheritedSame.push(key)
-      continue
-    }
-    if (vault.vars[key] && !overwrite) continue
-    storeValue(vault, key, v.value, `import:${v.file}`)
-    imported.push(key)
-    changed = true
-  }
-  if (changed) await s.writeVault(vault)
+  const apply = (v: VaultData) => importInto(v, plan.secrets, { overwrite, resolved, profile: s.profile })
+  // Tried on a copy first, so nothing is written (and no master key created) when nothing changes.
+  let result = apply(structuredClone(vault))
+  if (result.changed) result = await s.updateVault(apply)
+  const { imported, inheritedSame } = result
 
   const undeclared = imported.filter((k) => !(k in project.config.vars))
   if (undeclared.length) declareVars(project.file, Object.fromEntries(undeclared.map((k) => [k, {}])))

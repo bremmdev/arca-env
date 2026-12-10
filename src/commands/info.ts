@@ -275,9 +275,13 @@ export async function doctorCommand(s: Session): Promise<number> {
 
   // package.json scripts
   const pkgFile = join(packageRoot(s) ?? project.root, 'package.json')
-  if (existsSync(pkgFile)) {
+  const scripts = existsSync(pkgFile) ? readScripts(pkgFile) : undefined
+  if (scripts === null) {
     s.print(p('bold', '\nScripts'))
-    const scripts = (JSON.parse(readFileSync(pkgFile, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
+    bad(`${pkgFile} isn't valid JSON, so its scripts can't be checked`)
+    problems++
+  } else if (scripts) {
+    s.print(p('bold', '\nScripts'))
     const wrapped = Object.keys(scripts).filter((k) => isWrapped(scripts[k]!))
     const unwrapped = wrapCandidates(scripts)
     if (wrapped.length) ok(`Wrapped with arca run: ${wrapped.join(', ')}`)
@@ -326,6 +330,19 @@ export async function doctorCommand(s: Session): Promise<number> {
   s.print('')
   s.print(problems ? `${p('yellow', `${plural(problems, 'issue')} found.`)}` : p('green', 'No problems found.'))
   return problems ? 1 : 0
+}
+
+/** The string-valued scripts of a package.json, or null when it isn't valid JSON. */
+function readScripts(file: string): Record<string, string> | null {
+  let pkg: unknown
+  try {
+    pkg = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+  const scripts = (pkg as { scripts?: unknown } | null)?.scripts
+  if (typeof scripts !== 'object' || scripts === null) return {}
+  return Object.fromEntries(Object.entries(scripts).filter((e): e is [string, string] => typeof e[1] === 'string'))
 }
 
 function fixFor(f: Finding): string {
@@ -405,8 +422,9 @@ export async function projectsCommand(s: Session, args: string[]): Promise<numbe
   }
   if (action !== 'rm' || !id) throw new ArcaError(`arca: usage: ${arca()} projects [list]  |  ${arca()} projects rm <id>`, 2)
   await humanGate(s.io, s.ctx, { kind: 'write', command: `${arca()} projects rm ${id}` })
-  if (!reg[id] && !s.store.projectIds().includes(id)) throw new ArcaError(`arca: no project ${id} on this machine.`)
-  const yes = await s.io.prompts.confirm(`Delete all secrets of ${reg[id]?.name ?? id} on this machine? This can't be undone.`, false)
+  const entry = Object.hasOwn(reg, id) ? reg[id] : undefined
+  if (!entry && !s.store.projectIds().includes(id)) throw new ArcaError(`arca: no project ${id} on this machine.`)
+  const yes = await s.io.prompts.confirm(`Delete all secrets of ${entry?.name ?? id} on this machine? This can't be undone.`, false)
   if (!yes) throw new ArcaError('arca: cancelled.')
   s.store.removeProject(id)
   s.note(`${s.err('green', '✔')} Removed ${id}`)

@@ -42,6 +42,8 @@ export class Session {
   readonly staleActiveProfile: string | null = null
   /** Shared with the other Sessions of a command (init makes one per profile), so it's unlocked once. */
   readonly keys: MasterKey
+  /** The folder the command works in: `--project-dir`, or the working folder. */
+  readonly dir: string
   quiet = false
   json = false
   private vaults = new Map<string, VaultData>()
@@ -54,7 +56,8 @@ export class Session {
     this.keys = opts.keys ?? new MasterKey(this.store, io)
     const markers = safeMarkers(this.store)
     this.ctx = buildContext(io, markers)
-    this.project = loadProject(opts.projectDir ? resolve(io.cwd, opts.projectDir) : io.cwd)
+    this.dir = opts.projectDir ? resolve(io.cwd, opts.projectDir) : io.cwd
+    this.project = loadProject(this.dir)
     this.out = painter(io.stdout, io.env)
     this.err = painter(io.stderr, io.env)
 
@@ -176,10 +179,8 @@ export class Session {
   private async migrateLegacyVault(): Promise<void> {
     if (!this.legacyVaultPending()) return
     const { id, defaultProfile } = this.requireProject().config
-    const master = await this.keys.unlock()
-    const data = this.store.readVault(master, id, DEFAULT_PROFILE)
-    this.store.writeVault(master, id, defaultProfile, data)
-    this.store.removeVault(id, DEFAULT_PROFILE)
+    // Another arca process may be moving it at the same moment: only the one that moves it says so.
+    if (!this.store.moveVault(await this.keys.unlock(), id, DEFAULT_PROFILE, defaultProfile)) return
     this.note(this.err('dim', `arca: moved the values stored before this project had profiles into profile ${defaultProfile}.`))
   }
 
@@ -195,7 +196,11 @@ export class Session {
     return this.chain(profile).some((p) => this.ownsVault(p))
   }
 
-  /** A profile's own values. Doesn't touch the keychain when it has no vault. */
+  /**
+   * A profile's own values, to read. Doesn't touch the keychain when it has no vault. To change
+   * them, use updateVault: changing this copy and writing it back would undo what another arca
+   * process wrote in the meantime.
+   */
   async readVault(profile = this.profile): Promise<VaultData> {
     const cached = this.vaults.get(profile)
     if (cached) return cached
@@ -206,14 +211,20 @@ export class Session {
     return data
   }
 
-  async writeVault(data: VaultData, profile = this.profile): Promise<void> {
+  /**
+   * Changes a profile's values: reads the vault as it is on disk now, applies `mutate` and writes
+   * it back, all under the project's lock. `mutate` must be synchronous (no prompts): ask first,
+   * then pass the answers in. Returns what `mutate` returns.
+   */
+  async updateVault<T>(mutate: (vault: VaultData) => T, profile = this.profile): Promise<T> {
     const project = this.requireProject()
     const master = await this.keys.unlockOrCreate()
     if (profile === this.defaultProfile) await this.migrateLegacyVault()
-    this.store.writeVault(master, project.config.id, profile, data)
+    const { result, data } = this.store.updateVault(master, project.config.id, profile, mutate)
     this.vaults.set(profile, data)
     const prev = this.store.touchRegistry(project.config.id, { name: project.config.name, root: project.root, gitRemote: gitRemote(project.root) })
     this.warnCollision(prev)
+    return result
   }
 
   /** The values a profile sees: its own first, then each profile up its `extends` chain. */

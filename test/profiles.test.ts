@@ -224,6 +224,15 @@ describe('profiles in existing projects', () => {
     expect(r.io.out().trim()).toBe(DB_DEV)
   })
 
+  it("names like Object.prototype's keys are profiles like any other", async () => {
+    const h = project({ defaultProfile: undefined, profiles: undefined })
+    const r = await h.agent(['list', '--profile', 'constructor'])
+    expect(r.code).toBe(2)
+    expect(r.io.err()).toContain('profile "constructor" (from --profile) isn\'t declared in arca.json')
+    expect((await h.agent(['profiles', 'add', 'constructor'])).code).toBe(0)
+    expect((await h.agent(['use', 'constructor'])).code).toBe(0)
+  })
+
   it('a stale `arca use` falls back to the default with a warning', async () => {
     const h = project()
     await seed(h)
@@ -271,6 +280,20 @@ describe('init with .env.<name> files', () => {
     const del = await h.human(['import', '.env.staging', '--profile', 'staging', '--delete'])
     expect(del.code).toBe(0)
     expect(readFileSync(join(h.dir, '.env.staging'), 'utf8')).toBe('APP_TITLE=Hello staging\n')
+  })
+
+  it('imports the dev files into the default profile, whatever ARCA_PROFILE says', async () => {
+    // staging: a profile init creates. prod: one it doesn't.
+    for (const profile of ['staging', 'prod']) {
+      const h = harness(tempDir())
+      writeJson(join(h.dir, 'package.json'), { name: 'acme' })
+      writeFileSync(join(h.dir, '.env.local'), `DATABASE_URL=${DB_DEV}\n`)
+      writeFileSync(join(h.dir, '.env.staging'), `DATABASE_URL=${DB_STAGING}\n`)
+      const { code, io } = await h.human(['init', '--yes'], { env: { ARCA_PROFILE: profile } })
+      expect(code, io.all()).toBe(0)
+      expect((await h.human(['reveal', 'DATABASE_URL', '-p', 'default'])).io.out().trim()).toBe(DB_DEV)
+      expect((await h.human(['reveal', 'DATABASE_URL', '-p', 'staging'])).io.out().trim()).toBe(DB_STAGING)
+    }
   })
 
   it('README route: init --no-import, rename the default profile, then import each file', async () => {

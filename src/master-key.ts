@@ -151,7 +151,9 @@ export class MasterKey {
   private async keep(backend: Backend): Promise<Buffer> {
     const fresh = newMasterKey()
     await this.storage(backend).write(fresh)
-    this.store.writeGlobalConfig({ ...this.store.readGlobalConfig(), keychain: backend })
+    this.store.updateGlobalConfig((cfg) => {
+      cfg.keychain = backend
+    })
     this.created = true
     return fresh
   }
